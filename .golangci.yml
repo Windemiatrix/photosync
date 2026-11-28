@@ -79,6 +79,14 @@ linters:
             - "!**/internal/config/**"
           deny:
             - {pkg: go.yaml.in/yaml/v3, desc: "only internal/config reads YAML; YAML output goes through go-libs/cliout"}
+        sqlite:
+          list-mode: lax
+          files:
+            - "$all"
+            - "!**/internal/state/**"
+          deny:
+            - {pkg: database/sql, desc: "only internal/state opens a database; the photo library is read through go-libs/osxphotos"}
+            - {pkg: modernc.org/sqlite, desc: "only internal/state opens a database; the photo library is read through go-libs/osxphotos"}
         outer:
           list-mode: lax
           files:
