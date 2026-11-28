@@ -189,6 +189,124 @@ func TestValidateDefaults(t *testing.T) {
 func TestValidateRemotePriority(t *testing.T) {
 	t.Parallel()
 	cfg := valid()
-	cfg.Remotes = []config.Remote{{Name: "a"}, {Name: "b"}}
+	cfg.Remotes = []config.Remote{remote("a"), remote("b")}
 	checkValidate(t, cfg, nil)
+}
+
+func TestValidateSettings(t *testing.T) {
+	t.Parallel()
+	two := func(c *config.Config) {
+		c.Remotes = []config.Remote{remote("a"), remote("b")}
+		c.Remotes[0].Mode = domain.ModeTwoWay
+	}
+	onePath := func(tmpl string) func(*config.Config) {
+		return func(c *config.Config) {
+			c.Remotes = []config.Remote{remote("disk")}
+			c.Sync.PathTemplate = tmpl
+		}
+	}
+	tests := []struct {
+		name   string
+		change func(*config.Config)
+		want   []config.Error
+	}{
+		{"library absolute", func(c *config.Config) { c.Library = "/Users/Shared/X.photoslibrary" }, nil},
+		{"library home", func(c *config.Config) { c.Library = "~/Pictures/X.photoslibrary" }, nil},
+		{"library empty", func(c *config.Config) { c.Library = "" }, fault("library", "library_invalid", "")},
+		{"library Auto", func(c *config.Config) { c.Library = "Auto" }, fault("library", "library_invalid", "Auto")},
+		{"library relative", func(c *config.Config) { c.Library = "Pictures/X" }, fault("library", "library_invalid", "Pictures/X")},
+		{"library tilde", func(c *config.Config) { c.Library = "~" }, fault("library", "library_invalid", "~")},
+		{"lang en", func(c *config.Config) { c.Lang = "en" }, nil},
+		{"lang empty", func(c *config.Config) { c.Lang = "" }, fault("lang", "lang_invalid", "")},
+		{"lang de", func(c *config.Config) { c.Lang = "de" }, fault("lang", "lang_invalid", "de")},
+		{"lang RU", func(c *config.Config) { c.Lang = "RU" }, fault("lang", "lang_invalid", "RU")},
+		{"state_dir absolute", func(c *config.Config) { c.StateDir = "/var/x" }, nil},
+		{"state_dir home", func(c *config.Config) { c.StateDir = "~/x" }, nil},
+		{"state_dir empty", func(c *config.Config) { c.StateDir = "" }, fault("state_dir", "state_dir_invalid", "")},
+		{"state_dir relative", func(c *config.Config) { c.StateDir = "state" }, fault("state_dir", "state_dir_invalid", "state")},
+		{"state_dir tilde", func(c *config.Config) { c.StateDir = "~" }, fault("state_dir", "state_dir_invalid", "~")},
+		{"path_template unclosed", func(c *config.Config) { c.Sync.PathTemplate = "{bad" }, fault("sync.path_template", "path_template_syntax", "{bad")},
+		{"path_template comma", func(c *config.Config) { c.Sync.PathTemplate = "{event_path}/IMG, {original_name}" }, fault("sync.path_template", "path_template_syntax", "{event_path}/IMG, {original_name}")},
+		{"path_template question mark", func(c *config.Config) { c.Sync.PathTemplate = "{event_path}/what?{original_name}" }, fault("sync.path_template", "path_template_syntax", "{event_path}/what?{original_name}")},
+		{"path_template without event_path", onePath("{original_name}"), fault("sync.path_template", "path_template_mode", "{original_name}")},
+		{"path_template second slash", onePath("{event_path}/a/{original_name}"), fault("sync.path_template", "path_template_mode", "{event_path}/a/{original_name}")},
+		{"path_template empty", onePath(""), fault("sync.path_template", "path_template_mode", "")},
+		{"path_template default", onePath("{event_path}/{original_name}"), nil},
+		{"path_template prefix in name", onePath("{event_path}/photo-{original_name}"), nil},
+		{"path_template without remotes", func(c *config.Config) { c.Sync.PathTemplate = "{original_name}" }, nil},
+		{"path_template two modes one error", func(c *config.Config) {
+			two(c)
+			c.Sync.PathTemplate = "{original_name}"
+		}, fault("sync.path_template", "path_template_mode", "{original_name}")},
+		{"path_template unknown mode", func(c *config.Config) {
+			onePath("{original_name}")(c)
+			c.Remotes[0].Mode = ""
+		}, fault("remotes[0].mode", "remote_mode_invalid", "")},
+		{"priority nil", func(c *config.Config) { two(c); c.Sync.RemotePriority = nil }, nil},
+		{"priority empty", func(c *config.Config) { two(c); c.Sync.RemotePriority = []string{} }, nil},
+		{"priority all", func(c *config.Config) { two(c); c.Sync.RemotePriority = []string{"b", "a"} }, nil},
+		{"priority partial", func(c *config.Config) { two(c); c.Sync.RemotePriority = []string{"b"} }, nil},
+		{"priority foreign", func(c *config.Config) { two(c); c.Sync.RemotePriority = []string{"c"} }, fault("sync.remote_priority[0]", "remote_priority_invalid", "c")},
+		{"priority repeated", func(c *config.Config) { two(c); c.Sync.RemotePriority = []string{"a", "a"} }, fault("sync.remote_priority[1]", "remote_priority_invalid", "a")},
+		{"priority foreign and repeated", func(c *config.Config) { two(c); c.Sync.RemotePriority = []string{"a", "c", "a"} }, []config.Error{
+			{Key: "sync.remote_priority[1]", Code: "remote_priority_invalid", Value: "c"},
+			{Key: "sync.remote_priority[2]", Code: "remote_priority_invalid", Value: "a"},
+		}},
+		{"priority without remotes", func(c *config.Config) { c.Sync.RemotePriority = []string{"a"} }, fault("sync.remote_priority[0]", "remote_priority_invalid", "a")},
+		{"duplicate names without priority", func(c *config.Config) {
+			c.Remotes = []config.Remote{remote("a"), remote("a")}
+			c.Sync.RemotePriority = nil
+		}, fault("remotes[1].name", "remote_name_duplicate", "a")},
+		{"min_free_gb zero", func(c *config.Config) { c.Space.MinFreeGB = 0 }, nil},
+		{"min_free_gb at the limit", func(c *config.Config) { c.Space.MinFreeGB = 1000000 }, nil},
+		{"min_free_gb negative", func(c *config.Config) { c.Space.MinFreeGB = -1 }, fault("space.min_free_gb", "min_free_gb_invalid", "-1")},
+		{"min_free_gb over the limit", func(c *config.Config) { c.Space.MinFreeGB = 1000001 }, fault("space.min_free_gb", "min_free_gb_invalid", "1000001")},
+		{"local_budget_gb one", func(c *config.Config) { c.Space.LocalBudgetGB = 1 }, nil},
+		{"local_budget_gb at the limit", func(c *config.Config) { c.Space.LocalBudgetGB = 1000000 }, nil},
+		{"local_budget_gb zero", func(c *config.Config) { c.Space.LocalBudgetGB = 0 }, fault("space.local_budget_gb", "local_budget_gb_invalid", "0")},
+		{"local_budget_gb over the limit", func(c *config.Config) { c.Space.LocalBudgetGB = 1000001 }, fault("space.local_budget_gb", "local_budget_gb_invalid", "1000001")},
+		{"strategy pressure", func(c *config.Config) { c.Space.Strategy = "pressure" }, nil},
+		{"strategy rebuild_library", func(c *config.Config) { c.Space.Strategy = "rebuild_library" }, nil},
+		{"strategy empty", func(c *config.Config) { c.Space.Strategy = "" }, fault("space.strategy", "strategy_invalid", "")},
+		{"strategy Pause", func(c *config.Config) { c.Space.Strategy = "Pause" }, fault("space.strategy", "strategy_invalid", "Pause")},
+		{"photokit parallel one", func(c *config.Config) { c.PhotoKit.Parallel = 1 }, nil},
+		{"photokit parallel 1024", func(c *config.Config) { c.PhotoKit.Parallel = 1024 }, nil},
+		{"photokit parallel zero", func(c *config.Config) { c.PhotoKit.Parallel = 0 }, fault("photokit.parallel", "photokit_parallel_invalid", "0")},
+		{"photokit parallel 1025", func(c *config.Config) { c.PhotoKit.Parallel = 1025 }, fault("photokit.parallel", "photokit_parallel_invalid", "1025")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := valid()
+			tt.change(&cfg)
+			checkValidate(t, cfg, tt.want)
+		})
+	}
+}
+
+func TestValidateOrder(t *testing.T) {
+	t.Parallel()
+	cfg := valid()
+	cfg.Sync.Policies.Conflict = "bogus"
+	cfg.Sync.PathTemplate = "{bad"
+	cfg.Remotes = []config.Remote{remote("a")}
+	cfg.Remotes[0].Type = ""
+	cfg.Sync.RemotePriority = []string{"c"}
+	cfg.Library, cfg.Lang, cfg.StateDir = "x", "de", "x"
+	cfg.Space.MinFreeGB, cfg.Space.LocalBudgetGB, cfg.Space.Strategy = -1, 0, "x"
+	cfg.PhotoKit.Parallel = 0
+	want := []config.Error{
+		{Key: "sync.policies.conflict", Code: "conflict_invalid", Value: "bogus"},
+		{Key: "sync.path_template", Code: "path_template_syntax", Value: "{bad"},
+		{Key: "sync.remote_priority[0]", Code: "remote_priority_invalid", Value: "c"},
+		{Key: "library", Code: "library_invalid", Value: "x"},
+		{Key: "lang", Code: "lang_invalid", Value: "de"},
+		{Key: "state_dir", Code: "state_dir_invalid", Value: "x"},
+		{Key: "space.min_free_gb", Code: "min_free_gb_invalid", Value: "-1"},
+		{Key: "space.local_budget_gb", Code: "local_budget_gb_invalid", Value: "0"},
+		{Key: "space.strategy", Code: "strategy_invalid", Value: "x"},
+		{Key: "photokit.parallel", Code: "photokit_parallel_invalid", Value: "0"},
+		{Key: "remotes[0].type", Code: "remote_type_invalid", Value: ""},
+	}
+	checkValidate(t, cfg, want)
 }
