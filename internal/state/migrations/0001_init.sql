@@ -3,12 +3,13 @@
 -- library and the pairs of an album with a directory of a remote root; the
 -- assets with their files and albums, and the links of the files of remotes to
 -- the assets; the earlier identities of replaced assets and the conflicts not
--- closed yet. The tests expect user_version 1, a state_id of 32 lowercase hex
--- digits that differs between databases, a cloud key held by one album at
--- most, any number of albums with one path key, a directory of a root of a
--- remote held by one pair at most, a path of a root of a remote held by one
--- link at most outside quarantine, and one conflict at most for an asset in a
--- remote.
+-- closed yet; the runs of photosync with the hash of their configuration. The
+-- tests expect user_version 1, a state_id of 32 lowercase hex digits that
+-- differs between databases, a cloud key held by one album at most, any number
+-- of albums with one path key, a directory of a root of a remote held by one
+-- pair at most, a path of a root of a remote held by one link at most outside
+-- quarantine, one conflict at most for an asset in a remote, and one run for a
+-- run ID.
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 INSERT INTO meta (key, value) VALUES ('state_id', lower(hex(randomblob(16))));
 
@@ -108,4 +109,15 @@ CREATE TABLE conflicts (
   status TEXT NOT NULL,
   resolution TEXT NOT NULL,
   PRIMARY KEY (asset_id, remote)
+) STRICT;
+
+CREATE TABLE runs (
+  run_id TEXT PRIMARY KEY,
+  command TEXT NOT NULL,
+  config_hash TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  finished_at TEXT NOT NULL,
+  exit_code INTEGER NOT NULL,
+  plan_digest TEXT NOT NULL,
+  summary_json TEXT NOT NULL
 ) STRICT;
