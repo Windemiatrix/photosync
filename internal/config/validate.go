@@ -4,12 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/Windemiatrix/photosync/internal/domain"
 	"github.com/Windemiatrix/photosync/internal/domain/eventtpl"
 	"github.com/Windemiatrix/photosync/internal/domain/naming"
+	"github.com/Windemiatrix/photosync/internal/domain/pathtemplate"
 )
 
 // Minutes and days become a time.Duration, which holds about 292 years; beyond
@@ -30,15 +32,23 @@ var templateCodes = map[error]string{
 	eventtpl.ErrSlash:            "template_slash",
 }
 
-// Validate returns nil, or an errors.Join of an *Error, with Line 0, for each
-// value of the section sync that photosync does not take, in this order: the
-// policies in the order of their fields, settle_minutes over 525600,
-// quarantine_keep_days over 36500, edited_dirs, the templates photos and cloud
-// and their names, and the text of the cloud template. Code is "<key>_invalid"
-// for a value, such as "conflict_invalid" for sync.policies.conflict,
-// "template_<rule>" for a template, with Key "sync.templates.cloud[1]" for its
-// second level, and "cloud_template_char" for text that a cloud name cannot
-// hold.
+// Validate returns nil, or an errors.Join of at most 100 *Error, with Line 0,
+// for the values that photosync does not take, in this order: the section
+// sync — the policies in the order of their fields, settle_minutes over
+// 525600, quarantine_keep_days over 36500, edited_dirs, the templates photos
+// and cloud and their names, the text of the cloud template, then
+// path_template and remote_priority — then library, lang, state_dir, space,
+// photokit.parallel, and each remote in the order of the file: name, type,
+// mode, targets, limits. Code names the rule: "<key>_invalid" for a value out
+// of its set or range, where <key> is the last element of Key, such as
+// "conflict_invalid", but "photokit_parallel_invalid" and "remote_name_invalid",
+// "remote_type_invalid", "remote_mode_invalid" for a remote; "template_<rule>"
+// for a template, with Key "sync.templates.cloud[1]" for its second level;
+// "cloud_template_char" for text that a cloud name cannot hold;
+// "path_template_syntax" and "path_template_mode"; "remote_name_duplicate",
+// "targets_missing", "target_invalid" and "targets_nested". The path template
+// is checked against each known mode that a remote has, and a fault gives one
+// error.
 func (c Config) Validate() error {
 	p := c.Policies()
 	errs := fromDomain(p.Validate())
@@ -72,7 +82,60 @@ func (c Config) Validate() error {
 			}
 		}
 	}
-	return errors.Join(errs...)
+	fail := func(key, code, value string) {
+		if len(errs) < maxErrors {
+			errs = append(errs, &Error{Key: key, Code: code, Value: value})
+		}
+	}
+	names, used := map[string]bool{}, map[domain.Mode]bool{}
+	for _, r := range c.Remotes {
+		names[r.Name], used[r.Mode] = true, true
+	}
+	if t, err := c.Template(); err != nil {
+		fail("sync.path_template", "path_template_syntax", c.Sync.PathTemplate)
+	} else if slices.ContainsFunc(modes, func(m domain.Mode) bool { return used[m] && pathtemplate.Compatible(t, m) != nil }) {
+		fail("sync.path_template", "path_template_mode", c.Sync.PathTemplate)
+	}
+	listed := map[string]bool{}
+	for i, name := range c.Sync.RemotePriority {
+		if listed[name] || !names[name] {
+			fail(fmt.Sprintf("sync.remote_priority[%d]", i), "remote_priority_invalid", name)
+		}
+		listed[name] = true
+	}
+	if c.Library != "auto" && !absolute(c.Library) {
+		fail("library", "library_invalid", c.Library)
+	}
+	if !slices.Contains(langs, c.Lang) {
+		fail("lang", "lang_invalid", c.Lang)
+	}
+	if !absolute(c.StateDir) {
+		fail("state_dir", "state_dir_invalid", c.StateDir)
+	}
+	if c.Space.MinFreeGB < 0 || c.Space.MinFreeGB > maxGB {
+		fail("space.min_free_gb", "min_free_gb_invalid", strconv.Itoa(c.Space.MinFreeGB))
+	}
+	if c.Space.LocalBudgetGB < 1 || c.Space.LocalBudgetGB > maxGB {
+		fail("space.local_budget_gb", "local_budget_gb_invalid", strconv.Itoa(c.Space.LocalBudgetGB))
+	}
+	if !slices.Contains(strategies, c.Space.Strategy) {
+		fail("space.strategy", "strategy_invalid", c.Space.Strategy)
+	}
+	if c.PhotoKit.Parallel < 1 || c.PhotoKit.Parallel > maxParallel {
+		fail("photokit.parallel", "photokit_parallel_invalid", strconv.Itoa(c.PhotoKit.Parallel))
+	}
+	errs = append(errs, c.validateRemotes()...)
+	return errors.Join(errs[:min(len(errs), maxErrors)]...)
+}
+
+var (
+	langs      = []string{"ru", "en"}
+	strategies = []string{"pause", "pressure", "rebuild_library"}
+)
+
+// The caller expands "~/" by the home directory.
+func absolute(p string) bool {
+	return strings.HasPrefix(p, "/") || strings.HasPrefix(p, "~/")
 }
 
 // The domain names a key without its section and a template by its side.

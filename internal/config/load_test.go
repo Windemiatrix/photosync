@@ -116,7 +116,7 @@ func TestParseFull(t *testing.T) {
 		Lang:     "en",
 		StateDir: "/Users/Shared/Example/state",
 		Sync: config.Sync{
-			PathTemplate:       "{event_path}/originals/{original_name}",
+			PathTemplate:       "{event_path}/photo-{original_name}",
 			Exclude:            []string{"Photos/Personal", "*.tmp"},
 			RemotePriority:     []string{"backup", "disk"},
 			SettleMinutes:      5,

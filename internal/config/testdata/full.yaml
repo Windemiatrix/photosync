@@ -4,7 +4,7 @@ library: /Users/Shared/Example.photoslibrary
 lang: en
 state_dir: /Users/Shared/Example/state
 sync:
-  path_template: "{event_path}/originals/{original_name}"
+  path_template: "{event_path}/photo-{original_name}"
   exclude: [Photos/Personal, "*.tmp"]
   remote_priority: [backup, disk]
   settle_minutes: 5
