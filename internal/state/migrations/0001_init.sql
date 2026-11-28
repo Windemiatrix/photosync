@@ -2,11 +2,13 @@
 -- written once, when the database is created; the albums and folders of the
 -- library and the pairs of an album with a directory of a remote root; the
 -- assets with their files and albums, and the links of the files of remotes to
--- the assets. The tests expect user_version 1, a state_id of 32 lowercase hex
+-- the assets; the earlier identities of replaced assets and the conflicts not
+-- closed yet. The tests expect user_version 1, a state_id of 32 lowercase hex
 -- digits that differs between databases, a cloud key held by one album at
 -- most, any number of albums with one path key, a directory of a root of a
--- remote held by one pair at most, and a path of a root of a remote held by
--- one link at most outside quarantine.
+-- remote held by one pair at most, a path of a root of a remote held by one
+-- link at most outside quarantine, and one conflict at most for an asset in a
+-- remote.
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 INSERT INTO meta (key, value) VALUES ('state_id', lower(hex(randomblob(16))));
 
@@ -92,3 +94,18 @@ CREATE TABLE links (
 ) STRICT;
 CREATE UNIQUE INDEX links_path ON links (remote, root, path)
   WHERE status NOT IN ('quarantined_icloud', 'quarantined_remote');
+
+CREATE TABLE asset_history (
+  asset_id INTEGER NOT NULL REFERENCES assets,
+  cloud_asset_guid TEXT NOT NULL,
+  uuid TEXT NOT NULL,
+  deleted INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE conflicts (
+  asset_id INTEGER NOT NULL REFERENCES assets,
+  remote TEXT NOT NULL,
+  status TEXT NOT NULL,
+  resolution TEXT NOT NULL,
+  PRIMARY KEY (asset_id, remote)
+) STRICT;
