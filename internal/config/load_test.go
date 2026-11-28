@@ -3,6 +3,7 @@ package config_test
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,7 +19,7 @@ import (
 // matches no real token format, so that secret scanners stay quiet.
 const marker = "not-a-secret-7f3a"
 
-// The keys of the root and of sync are spelled here, while the policies come
+// The keys of photosync are spelled here, while the policies come
 // from the domain, which owns them: the package must not be its own oracle.
 func wantDefaults() config.Config {
 	p := domain.DefaultPolicies()
@@ -44,6 +45,9 @@ func wantDefaults() config.Config {
 				AlbumsForPersonal:  p.AlbumsForPersonal,
 			},
 		},
+		Space:    config.Space{MinFreeGB: 20, LocalBudgetGB: 30, Strategy: "pause"},
+		Network:  config.Network{AvoidExpensive: true},
+		PhotoKit: config.PhotoKit{Parallel: 2},
 	}
 }
 
@@ -59,14 +63,19 @@ func parse(t *testing.T, data string) config.Config {
 func parseErrors(t *testing.T, data string) []config.Error {
 	t.Helper()
 	cfg, err := config.Parse([]byte(data))
+	return configErrors(t, cfg, err)
+}
+
+func configErrors(t *testing.T, cfg config.Config, err error) []config.Error {
+	t.Helper()
 	if err == nil {
-		t.Fatal("Parse() error = nil, want one")
+		t.Fatal("error = nil, want one")
 	}
 	if !reflect.DeepEqual(cfg, config.Config{}) {
-		t.Errorf("Parse() Config = %+v, want zero", cfg)
+		t.Errorf("Config = %+v, want zero", cfg)
 	}
 	if strings.Contains(err.Error(), marker) {
-		t.Errorf("Parse() error %q holds the value of a key", err)
+		t.Errorf("error %q holds the value of a key", err)
 	}
 	errs := []error{err}
 	var joined interface{ Unwrap() []error }
@@ -77,7 +86,7 @@ func parseErrors(t *testing.T, data string) []config.Error {
 	for _, e := range errs {
 		var ce *config.Error
 		if !errors.As(e, &ce) {
-			t.Fatalf("Parse() error %v is not a *config.Error", e)
+			t.Fatalf("error %v is not a *config.Error", e)
 		}
 		got = append(got, *ce)
 	}
@@ -131,6 +140,25 @@ func TestParseFull(t *testing.T) {
 				AlbumsForPersonal:  false,
 			},
 		},
+		Space:    config.Space{MinFreeGB: 50, LocalBudgetGB: 100, Strategy: "pressure"},
+		Network:  config.Network{AvoidExpensive: false},
+		PhotoKit: config.PhotoKit{Parallel: 4},
+		Remotes: []config.Remote{
+			{
+				Name:    "disk",
+				Type:    "yandex",
+				Mode:    domain.ModeTwoWay,
+				Targets: config.Targets{Shared: "Photos/Shared", Personal: "Photos/Personal"},
+				Limits:  config.Limits{Parallel: 16, MaxMbps: 80},
+			},
+			{
+				Name:    "backup",
+				Type:    "yandex",
+				Mode:    domain.ModeUploadOnly,
+				Targets: config.Targets{Personal: "Backup/Photos"},
+				Limits:  config.Limits{Parallel: 256},
+			},
+		},
 	}
 	if got := parse(t, string(data)); !reflect.DeepEqual(got, want) {
 		t.Errorf("Parse() = %+v, want %+v", got, want)
@@ -150,6 +178,10 @@ func TestParseDefaults(t *testing.T) {
 		{"null number", "sync:\n  settle_minutes: ~\n"},
 		{"null list", "sync:\n  edited_dirs: ~\n"},
 		{"empty inner sections", "sync:\n  templates:\n  policies: ~\n"},
+		{"empty space", "space:\n"},
+		{"empty remotes", "remotes:\n"},
+		{"empty sections after sync", "network:\nphotokit: ~\nremotes: null\n"},
+		{"null boolean", "network:\n  avoid_expensive: ~\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -223,10 +255,24 @@ func TestParseErrors(t *testing.T) {
 	secrets := "client_secret_ref: {account: " + marker + "}\n" +
 		"token_ref: " + marker + "\n" +
 		"password_ref: " + marker + "\n"
+	remote := "remotes:\n" +
+		"  - name: disk\n" +
+		"    flavor: " + marker + "\n" +
+		"    client_id: " + marker + "\n" +
+		"    client_secret_ref: " + marker + "\n" +
+		"    token_ref: {account: " + marker + "}\n" +
+		"    password_ref: " + marker + "\n" +
+		"    rest: {url: " + marker + "}\n" +
+		"    url: https://user:" + marker + "@example.com\n" +
+		"    endpoint: " + marker + "\n"
 	tests := []struct {
 		name, data string
 		want       []config.Error
 	}{
+		{"key in another case", "Lang: en\nspace:\n  MinFreeGB: 1\n", []config.Error{
+			{Key: "Lang", Code: "unknown_key", Line: 1},
+			{Key: "space.MinFreeGB", Code: "unknown_key", Line: 3},
+		}},
 		{"unknown key in the root", "bogus: 1\n", []config.Error{
 			{Key: "bogus", Code: "unknown_key", Line: 1},
 		}},
@@ -348,6 +394,62 @@ func TestParseErrors(t *testing.T) {
 			{Key: "bogus", Code: "unknown_key", Line: 1},
 			{Key: "sync.exclude", Code: "not_list", Line: 12},
 		}},
+		{"unknown key in space", "space:\n  bogus: 1\n", []config.Error{
+			{Key: "space.bogus", Code: "unknown_key", Line: 2},
+		}},
+		{"unknown key in network", "network:\n  bogus: 1\n", []config.Error{
+			{Key: "network.bogus", Code: "unknown_key", Line: 2},
+		}},
+		{"unknown key in photokit", "photokit:\n  bogus: 1\n", []config.Error{
+			{Key: "photokit.bogus", Code: "unknown_key", Line: 2},
+		}},
+		{"unknown key in a remote", "remotes:\n  - name: disk\n    bogus: 1\n", []config.Error{
+			{Key: "remotes[0].bogus", Code: "unknown_key", Line: 3},
+		}},
+		{"unknown key in the limits of the second remote", "remotes:\n  - name: a\n  - name: b\n    limits:\n      bogus: 1\n", []config.Error{
+			{Key: "remotes[1].limits.bogus", Code: "unknown_key", Line: 5},
+		}},
+		{"unknown key in targets", "remotes:\n  - targets: {bogus: x}\n", []config.Error{
+			{Key: "remotes[0].targets.bogus", Code: "unknown_key", Line: 2},
+		}},
+		{"keys of earlier designs in a remote", remote, []config.Error{
+			{Key: "remotes[0].flavor", Code: "unknown_key", Line: 3},
+			{Key: "remotes[0].client_id", Code: "unknown_key", Line: 4},
+			{Key: "remotes[0].client_secret_ref", Code: "unknown_key", Line: 5},
+			{Key: "remotes[0].token_ref", Code: "unknown_key", Line: 6},
+			{Key: "remotes[0].password_ref", Code: "unknown_key", Line: 7},
+			{Key: "remotes[0].rest", Code: "unknown_key", Line: 8},
+			{Key: "remotes[0].url", Code: "unknown_key", Line: 9},
+			{Key: "remotes[0].endpoint", Code: "unknown_key", Line: 10},
+		}},
+		{"repeated key in a remote", "remotes:\n  - name: a\n    name: b\n", []config.Error{
+			{Key: "remotes[0].name", Code: "duplicate_key", Line: 3},
+		}},
+		{"keys of a remote through an alias", "remotes:\n  - &r {name: a, bogus: 1}\n  - *r\n", []config.Error{
+			{Key: "remotes[0].bogus", Code: "unknown_key", Line: 2},
+			{Key: "remotes[1].bogus", Code: "unknown_key", Line: 2},
+		}},
+		{"section for remotes", "remotes: {name: a}\n", []config.Error{
+			{Key: "remotes", Code: "not_list", Line: 1},
+		}},
+		{"scalar for a remote", "remotes: [x]\n", []config.Error{
+			{Key: "remotes[0]", Code: "not_section", Value: "x", Line: 1},
+		}},
+		{"list for a mode", "remotes:\n  - mode: [two-way]\n", []config.Error{
+			{Key: "remotes[0].mode", Code: "not_string", Line: 2},
+		}},
+		{"word for parallel", "remotes:\n  - limits: {parallel: many}\n", []config.Error{
+			{Key: "remotes[0].limits.parallel", Code: "not_integer", Value: "many", Line: 2},
+		}},
+		{"fraction for max_mbps", "remotes:\n  - limits: {max_mbps: 0.5}\n", []config.Error{
+			{Key: "remotes[0].limits.max_mbps", Code: "not_integer", Value: "0.5", Line: 2},
+		}},
+		{"fraction for gigabytes", "space:\n  min_free_gb: 2.5\n", []config.Error{
+			{Key: "space.min_free_gb", Code: "not_integer", Value: "2.5", Line: 2},
+		}},
+		{"word for avoid_expensive", "network:\n  avoid_expensive: sometimes\n", []config.Error{
+			{Key: "network.avoid_expensive", Code: "not_boolean", Value: "sometimes", Line: 2},
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -357,6 +459,201 @@ func TestParseErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestParseRemotes(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, data string
+		want       []config.Remote
+	}{
+		{"no limits", "remotes:\n  - name: disk\n    type: yandex\n    mode: upload-only\n", []config.Remote{
+			{Name: "disk", Type: "yandex", Mode: domain.ModeUploadOnly, Limits: config.Limits{Parallel: 256}},
+		}},
+		{"only max_mbps", "remotes:\n  - limits: {max_mbps: 5}\n", []config.Remote{
+			{Limits: config.Limits{Parallel: 256, MaxMbps: 5}},
+		}},
+		{"empty limits", "remotes:\n  - limits:\n", []config.Remote{
+			{Limits: config.Limits{Parallel: 256}},
+		}},
+		// Validation rejects 0; reading it as the default would hide what the user wrote.
+		{"explicit zero", "remotes:\n  - limits: {parallel: 0}\n", []config.Remote{
+			{Limits: config.Limits{Parallel: 0}},
+		}},
+		{"each item", "remotes:\n  - name: a\n    limits: {parallel: 8}\n  - name: b\n", []config.Remote{
+			{Name: "a", Limits: config.Limits{Parallel: 8}},
+			{Name: "b", Limits: config.Limits{Parallel: 256}},
+		}},
+		{"alias", "remotes:\n  - &r {name: a, limits: {max_mbps: 5}}\n  - *r\n", []config.Remote{
+			{Name: "a", Limits: config.Limits{Parallel: 256, MaxMbps: 5}},
+			{Name: "a", Limits: config.Limits{Parallel: 256, MaxMbps: 5}},
+		}},
+		{"empty list", "remotes: []\n", []config.Remote{}},
+		{"null item", "remotes: [~]\n", []config.Remote{{Limits: config.Limits{Parallel: 256}}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			want := wantDefaults()
+			want.Remotes = tt.want
+			if got := parse(t, tt.data); !reflect.DeepEqual(got, want) {
+				t.Errorf("Parse() = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func keys(indent string, n int) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, "%sk%03d: 1\n", indent, i)
+	}
+	return b.String()
+}
+
+func unknownKeys(prefix string, n, line int) []config.Error {
+	errs := make([]config.Error, 0, n)
+	for i := range n {
+		errs = append(errs, config.Error{Key: fmt.Sprintf("%sk%03d", prefix, i), Code: "unknown_key", Line: line + i})
+	}
+	return errs
+}
+
+func TestParseErrorLimit(t *testing.T) {
+	t.Parallel()
+	scalars := make([]config.Error, 0, 100)
+	for i := range 100 {
+		scalars = append(scalars, config.Error{Key: fmt.Sprintf("remotes[%d]", i), Code: "not_section", Value: "x", Line: 1})
+	}
+	tests := []struct {
+		name, data string
+		want       []config.Error
+	}{
+		{"one section", "sync:\n" + keys("  ", 150), unknownKeys("sync.", 100, 2)},
+		{
+			"a section and its alias",
+			"sync:\n  templates: &t\n" + keys("    ", 60) + "  policies: *t\n",
+			append(unknownKeys("sync.templates.", 60, 3), unknownKeys("sync.policies.", 40, 3)...),
+		},
+		// Without one count for the whole file, 10^3 aliases of a remote with
+		// 10^3 unknown keys would give 10^6 errors from a file of 20 KB.
+		{
+			"a remote repeated by alias",
+			"remotes:\n  - &r\n" + keys("    ", 1000) + strings.Repeat("  - *r\n", 999),
+			unknownKeys("remotes[0].", 100, 3),
+		},
+		{"scalars for remotes", "remotes: [" + strings.Repeat("x, ", 199) + "x]\n", scalars},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := parseErrors(t, tt.data)
+			if len(got) != len(tt.want) {
+				t.Fatalf("Parse() gave %d errors, want %d", len(got), len(tt.want))
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("Parse() errors = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func writeFile(t *testing.T, data string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func padded(size int) string {
+	head := "lang: en\n# "
+	return head + strings.Repeat("x", size-len(head))
+}
+
+func TestLoad(t *testing.T) {
+	t.Parallel()
+	tooLarge := []config.Error{{Code: "too_large", Value: "1048576"}}
+	t.Run("exactly the limit", func(t *testing.T) {
+		t.Parallel()
+		cfg, err := config.Load(writeFile(t, padded(1<<20)))
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		want := wantDefaults()
+		want.Lang = "en"
+		if !reflect.DeepEqual(cfg, want) {
+			t.Errorf("Load() = %+v, want %+v", cfg, want)
+		}
+	})
+	t.Run("one byte over the limit", func(t *testing.T) {
+		t.Parallel()
+		cfg, err := config.Load(writeFile(t, padded(1<<20+1)))
+		if got := configErrors(t, cfg, err); !slices.Equal(got, tooLarge) {
+			t.Errorf("Load() errors = %+v, want %+v", got, tooLarge)
+		}
+	})
+	t.Run("endless source", func(t *testing.T) {
+		t.Parallel()
+		cfg, err := config.Load("/dev/zero")
+		if got := configErrors(t, cfg, err); !slices.Equal(got, tooLarge) {
+			t.Errorf("Load() errors = %+v, want %+v", got, tooLarge)
+		}
+	})
+	t.Run("missing file", func(t *testing.T) {
+		t.Parallel()
+		cfg, err := config.Load(filepath.Join(t.TempDir(), "config.yaml"))
+		if !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("Load() error = %v, want fs.ErrNotExist", err)
+		}
+		var ce *config.Error
+		if errors.As(err, &ce) {
+			t.Errorf("Load() error %v is a *config.Error", err)
+		}
+		if !reflect.DeepEqual(cfg, config.Config{}) {
+			t.Errorf("Load() Config = %+v, want zero", cfg)
+		}
+	})
+	t.Run("directory", func(t *testing.T) {
+		t.Parallel()
+		cfg, err := config.Load(t.TempDir())
+		if err == nil {
+			t.Fatal("Load() error = nil, want one")
+		}
+		var ce *config.Error
+		if errors.As(err, &ce) {
+			t.Errorf("Load() error %v is a *config.Error", err)
+		}
+		var pe *fs.PathError
+		if !errors.As(err, &pe) {
+			t.Errorf("Load() error %v does not wrap an *fs.PathError", err)
+		}
+		if !reflect.DeepEqual(cfg, config.Config{}) {
+			t.Errorf("Load() Config = %+v, want zero", cfg)
+		}
+	})
+	t.Run("faulty file", func(t *testing.T) {
+		t.Parallel()
+		cfg, err := config.Load(writeFile(t, "lang: en\nbogus: "+marker+"\n"))
+		want := []config.Error{{Key: "bogus", Code: "unknown_key", Line: 2}}
+		if got := configErrors(t, cfg, err); !slices.Equal(got, want) {
+			t.Errorf("Load() errors = %+v, want %+v", got, want)
+		}
+	})
+	t.Run("valid file", func(t *testing.T) {
+		t.Parallel()
+		cfg, err := config.Load(writeFile(t, "lang: en\nphotokit:\n  parallel: 4\n"))
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		want := wantDefaults()
+		want.Lang = "en"
+		want.PhotoKit.Parallel = 4
+		if !reflect.DeepEqual(cfg, want) {
+			t.Errorf("Load() = %+v, want %+v", cfg, want)
+		}
+	})
 }
 
 func TestParseWhole(t *testing.T) {

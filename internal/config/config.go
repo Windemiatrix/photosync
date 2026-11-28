@@ -9,10 +9,53 @@ import (
 // Config is a configuration file, with the default of each key that it leaves
 // out.
 type Config struct {
-	Library  string `yaml:"library"`
-	Lang     string `yaml:"lang"`
-	StateDir string `yaml:"state_dir"`
-	Sync     Sync   `yaml:"sync"`
+	Library  string   `yaml:"library"`
+	Lang     string   `yaml:"lang"`
+	StateDir string   `yaml:"state_dir"`
+	Sync     Sync     `yaml:"sync"`
+	Space    Space    `yaml:"space"`
+	Network  Network  `yaml:"network"`
+	PhotoKit PhotoKit `yaml:"photokit"`
+	Remotes  []Remote `yaml:"remotes"`
+}
+
+// Space is the section space; its sizes are in gigabytes of 10^9 bytes.
+type Space struct {
+	MinFreeGB     int    `yaml:"min_free_gb"`
+	LocalBudgetGB int    `yaml:"local_budget_gb"`
+	Strategy      string `yaml:"strategy"`
+}
+
+// Network is the section network.
+type Network struct {
+	AvoidExpensive bool `yaml:"avoid_expensive"`
+}
+
+// PhotoKit is the section photokit.
+type PhotoKit struct {
+	Parallel int `yaml:"parallel"`
+}
+
+// Remote is an item of the list remotes.
+type Remote struct {
+	Name    string      `yaml:"name"`
+	Type    string      `yaml:"type"`
+	Mode    domain.Mode `yaml:"mode"`
+	Targets Targets     `yaml:"targets"`
+	Limits  Limits      `yaml:"limits"`
+}
+
+// Targets is the section targets of a remote.
+type Targets struct {
+	Shared   string `yaml:"shared"`
+	Personal string `yaml:"personal"`
+}
+
+// Limits is the section limits of a remote; MaxMbps is in megabits per
+// second, 0 for no limit.
+type Limits struct {
+	Parallel int `yaml:"parallel"`
+	MaxMbps  int `yaml:"max_mbps"`
 }
 
 // Sync is the section sync.
@@ -65,6 +108,10 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("config: %s: key %q, line %d, value %q", e.Code, e.Key, e.Line, e.Value)
 }
 
+// Yandex Disk takes about 0.12 MB/s per upload, so the total speed grows with
+// the number of connections up to about 256.
+const defaultParallel = 256
+
 func defaults() Config {
 	p := domain.DefaultPolicies()
 	return Config{
@@ -89,5 +136,8 @@ func defaults() Config {
 				AlbumsForPersonal:  p.AlbumsForPersonal,
 			},
 		},
+		Space:    Space{MinFreeGB: 20, LocalBudgetGB: 30, Strategy: "pause"},
+		Network:  Network{AvoidExpensive: true},
+		PhotoKit: PhotoKit{Parallel: 2},
 	}
 }
