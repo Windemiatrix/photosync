@@ -27,7 +27,7 @@ func TestPhase0Oracle(t *testing.T) {
 	}
 	policies := domain.DefaultPolicies()
 	policies.Deletes, policies.Conflict = domain.DeletesQuarantine, domain.ConflictAsk
-	var wrote, updated, born, left, goneAlbum, goneAsset, albumsAdded, pairsHeld, conflicted, twins, contested int
+	var wrote, updated, born, left, goneAlbum, goneAsset, albumsAdded, pairsHeld, conflicted, twins, retitledPaired int
 	count := func(n *int, ok bool) {
 		if ok {
 			*n++
@@ -88,7 +88,7 @@ func TestPhase0Oracle(t *testing.T) {
 						count(&albumsAdded, len(p.Albums) > 0)
 						count(&conflicted, len(p0.Conflicts) > 0)
 						count(&twins, twin)
-						count(&contested, retitled != "" && b >= 0 && slices.ContainsFunc(p.Pairs, func(x domain.AlbumPair) bool { return x.AlbumID == delta.Albums[b].ID }))
+						count(&retitledPaired, retitled != "" && b >= 0 && slices.ContainsFunc(p.Pairs, func(x domain.AlbumPair) bool { return x.AlbumID == delta.Albums[b].ID }))
 						pairsHeld += len(p.Pairs) - len(p0.Pairs)
 
 						if run < 3 {
@@ -105,8 +105,8 @@ func TestPhase0Oracle(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("wrote=%d updated=%d born=%d left=%d goneAlbum=%d goneAsset=%d albumsAdded=%d pairsHeld=%d conflicts=%d twins=%d contested=%d",
-		wrote, updated, born, left, goneAlbum, goneAsset, albumsAdded, pairsHeld, conflicted, twins, contested)
+	t.Logf("wrote=%d updated=%d born=%d left=%d goneAlbum=%d goneAsset=%d albumsAdded=%d pairsHeld=%d conflicts=%d twins=%d retitledPaired=%d",
+		wrote, updated, born, left, goneAlbum, goneAsset, albumsAdded, pairsHeld, conflicted, twins, retitledPaired)
 	if t.Failed() {
 		return
 	}
@@ -116,7 +116,7 @@ func TestPhase0Oracle(t *testing.T) {
 	}{
 		{"wrote", wrote, 32}, {"updated", updated, 1}, {"born", born, 1}, {"left", left, 1},
 		{"goneAlbum", goneAlbum, 1}, {"goneAsset", goneAsset, 1}, {"albumsAdded", albumsAdded, 1},
-		{"twins", twins, 1}, {"contested", contested, 1},
+		{"twins", twins, 1}, {"retitledPaired", retitledPaired, 1},
 	} {
 		if c.got < c.want {
 			t.Errorf("%s = %d, want at least %d", c.name, c.got, c.want)
