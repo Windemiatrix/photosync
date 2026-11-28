@@ -11,8 +11,9 @@ import (
 
 // Load reads the state that the last applied run left. It holds the albums,
 // in the order of ID, the album pairs, in the order of AlbumID, Remote and
-// Root, and the assets, in the order of ID, each with its resources in the
-// order in which they were written; a slice with no rows is nil. Times are in
+// Root, the assets, in the order of ID, each with its resources in the order
+// in which they were written and its memberships in the order of AlbumID, and
+// the links, in the order of ID; a slice with no rows is nil. Times are in
 // UTC. Start, ParentUUID and FolderTitles of an album and AlbumUUIDs of an
 // asset are empty: only a snapshot fills them.
 func (d *DB) Load(ctx context.Context) (domain.State, error) {
@@ -52,12 +53,30 @@ func (d *DB) Load(ctx context.Context) (domain.State, error) {
 		if err != nil {
 			return err
 		}
+		members, err := list(ctx, t, `SELECT asset_id, album_id, first_seen_run
+			FROM asset_albums ORDER BY asset_id, album_id`, func(x *owned[domain.Membership]) []any {
+			return []any{&x.id, &x.v.AlbumID, &x.v.FirstSeenRun}
+		})
+		if err != nil {
+			return err
+		}
+		s.Links, err = list(ctx, t, `SELECT link_id, asset_id, remote, root, path, role, ifnull(album_id, 0), size, sha256,
+			md5, etag, mtime, match_level, status, quarantine_path FROM links ORDER BY link_id`, func(l *domain.Link) []any {
+			return []any{&l.ID, &l.AssetID, &l.Remote, &l.Root, &l.Path, &l.Role, &l.AlbumID, &l.Size, &l.SHA256,
+				&l.MD5, &l.ETag, moment{&l.MTime}, &l.Level, &l.Status, &l.QuarantinePath}
+		})
+		if err != nil {
+			return err
+		}
 		at := make(map[domain.AssetID]*domain.Asset, len(s.Assets))
 		for i := range s.Assets {
 			at[s.Assets[i].ID] = &s.Assets[i]
 		}
 		for _, x := range resources {
 			at[x.id].Resources = append(at[x.id].Resources, x.v)
+		}
+		for _, x := range members {
+			at[x.id].Memberships = append(at[x.id].Memberships, x.v)
 		}
 		return nil
 	})

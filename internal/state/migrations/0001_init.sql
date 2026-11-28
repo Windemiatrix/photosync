@@ -1,10 +1,12 @@
 -- Version 1: the table meta with the state_id of the database, a random value
 -- written once, when the database is created; the albums and folders of the
 -- library and the pairs of an album with a directory of a remote root; the
--- assets with their files. The tests expect user_version 1, a state_id of 32
--- lowercase hex digits that differs between databases, a cloud key held by
--- one album at most, any number of albums with one path key, and a directory
--- of a root of a remote held by one pair at most.
+-- assets with their files and albums, and the links of the files of remotes to
+-- the assets. The tests expect user_version 1, a state_id of 32 lowercase hex
+-- digits that differs between databases, a cloud key held by one album at
+-- most, any number of albums with one path key, a directory of a root of a
+-- remote held by one pair at most, and a path of a root of a remote held by
+-- one link at most outside quarantine.
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 INSERT INTO meta (key, value) VALUES ('state_id', lower(hex(randomblob(16))));
 
@@ -63,3 +65,30 @@ CREATE TABLE asset_resources (
   md5 TEXT NOT NULL,
   PRIMARY KEY (asset_id, pos)
 ) STRICT;
+
+CREATE TABLE asset_albums (
+  asset_id INTEGER NOT NULL REFERENCES assets,
+  album_id INTEGER NOT NULL REFERENCES albums,
+  first_seen_run TEXT NOT NULL,
+  PRIMARY KEY (asset_id, album_id)
+) STRICT;
+
+CREATE TABLE links (
+  link_id INTEGER PRIMARY KEY,
+  asset_id INTEGER NOT NULL REFERENCES assets,
+  remote TEXT NOT NULL,
+  root TEXT NOT NULL,
+  path TEXT NOT NULL,
+  role TEXT NOT NULL,
+  album_id INTEGER REFERENCES albums,
+  size INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  md5 TEXT NOT NULL,
+  etag TEXT NOT NULL,
+  mtime TEXT NOT NULL,
+  match_level TEXT NOT NULL,
+  status TEXT NOT NULL,
+  quarantine_path TEXT NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX links_path ON links (remote, root, path)
+  WHERE status NOT IN ('quarantined_icloud', 'quarantined_remote');
