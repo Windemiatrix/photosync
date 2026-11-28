@@ -34,6 +34,10 @@ func (t *Tx) addAsset(ctx context.Context, a domain.Asset) error {
 	if n == 0 {
 		return nil
 	}
+	return t.addParts(ctx, a)
+}
+
+func (t *Tx) addParts(ctx context.Context, a domain.Asset) error {
 	for i, x := range a.Resources {
 		_, err := t.tx.ExecContext(ctx, `INSERT INTO asset_resources (asset_id, pos, role, filename, size, sha256, md5)
 			VALUES (?, ?, ?, ?, ?, ?, ?)`, a.ID, i, x.Role, x.Filename, x.Size, x.SHA256, x.MD5)
