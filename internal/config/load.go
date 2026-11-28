@@ -6,11 +6,21 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
+
+// The file is kilobytes; the limit keeps a wrong path, such as a device or a
+// large file, from filling the memory.
+const maxSize = 1 << 20
+
+// Aliases repeat a remote any number of times, so the size of the file does
+// not bound the number of errors; the walk stops at this many instead.
+const maxErrors = 100
 
 // Earlier designs had these keys; each has a code of its own so that the
 // message can say what took its place.
@@ -33,7 +43,7 @@ var kindCodes = map[reflect.Kind]string{
 // each key that it leaves out or leaves empty; it checks no value. The error
 // is one *Error with Code "syntax", whose Line is 0 when the parser gives no
 // line, or "multiple_documents"; otherwise an errors.Join of an *Error for each
-// faulty key, in the order of the file, with Code
+// of the first 100 faulty keys, in the order of the file, with Code
 // "unknown_key", "duplicate_key", that of a removed key, or, for a value of
 // the wrong kind, "not_integer", "not_boolean", "not_string", "not_list" or
 // "not_section". On an error the Config is zero.
@@ -61,6 +71,25 @@ func Parse(data []byte) (Config, error) {
 	return cfg, nil
 }
 
+// Load reads the configuration file at path as Parse does. A file over 1 MiB
+// is one *Error with Code "too_large", whose Value is the limit in bytes; an
+// error to open or read the file is not an *Error but wraps that of package
+// os, such as fs.ErrNotExist.
+func Load(path string) (Config, error) {
+	f, err := os.Open(path) //nolint:gosec // G304: the path is the configuration file that the user names
+	if err != nil {
+		return Config{}, fmt.Errorf("config: %w", err)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxSize+1))
+	if err = errors.Join(err, f.Close()); err != nil {
+		return Config{}, fmt.Errorf("config: %w", err)
+	}
+	if len(data) > maxSize {
+		return Config{}, &Error{Code: "too_large", Value: strconv.Itoa(maxSize)}
+	}
+	return Parse(data)
+}
+
 func decode(n *yaml.Node, v reflect.Value, key string, errs *[]error) {
 	// A wrong value is fixed where it is used, not at its anchor.
 	line := n.Line
@@ -76,6 +105,9 @@ func decode(n *yaml.Node, v reflect.Value, key string, errs *[]error) {
 	case n.Kind == yaml.MappingNode && v.Kind() == reflect.Struct:
 		seen := map[string]bool{}
 		for i := 0; i+1 < len(n.Content); i += 2 {
+			if len(*errs) >= maxErrors {
+				return
+			}
 			k := n.Content[i]
 			path := strings.TrimPrefix(key+"."+k.Value, ".")
 			var f reflect.Value
@@ -93,6 +125,16 @@ func decode(n *yaml.Node, v reflect.Value, key string, errs *[]error) {
 			}
 			seen[k.Value] = true
 		}
+	case n.Kind == yaml.SequenceNode && v.Type() == reflect.TypeFor[[]Remote]():
+		rs := make([]Remote, len(n.Content))
+		for i, item := range n.Content {
+			if len(*errs) >= maxErrors {
+				return
+			}
+			rs[i].Limits.Parallel = defaultParallel
+			decode(item, reflect.ValueOf(&rs[i]).Elem(), fmt.Sprintf("%s[%d]", key, i), errs)
+		}
+		v.Set(reflect.ValueOf(rs))
 	// The library would decode 1.5 into an int as 1.
 	case v.Kind() == reflect.Int && n.ShortTag() != "!!int" || n.Decode(v.Addr().Interface()) != nil:
 		value := n.Value
