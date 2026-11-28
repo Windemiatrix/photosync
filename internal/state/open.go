@@ -26,7 +26,11 @@ type Tx struct {
 // Open opens the database state.db in dir and migrates it to the schema of
 // this photosync. A missing dir is created with mode 0700 and a missing
 // state.db with mode 0600; an existing directory or file keeps its mode. A new
-// database gets a random state_id in its meta.
+// database gets a random state_id in its meta. Before it migrates an existing
+// database, Open copies it to state.db.bak-<version> with mode 0600, in place
+// of an earlier copy of that version. A database of another program fails
+// with ErrNotState and a database of a newer photosync with ErrNewerSchema;
+// Open changes neither.
 func Open(ctx context.Context, dir string) (*DB, error) {
 	scripts, err := embedded()
 	if err != nil {
@@ -56,7 +60,7 @@ func open(ctx context.Context, dir string, scripts []string) (*DB, error) {
 	}
 	db.SetMaxOpenConns(1)
 	d := &DB{db: db}
-	if err := d.migrate(ctx, scripts); err != nil {
+	if err := d.migrate(ctx, path, scripts); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 	return d, nil
