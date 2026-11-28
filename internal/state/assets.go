@@ -41,6 +41,13 @@ func (t *Tx) addAsset(ctx context.Context, a domain.Asset) error {
 			return fmt.Errorf("state: assets: %w", err)
 		}
 	}
+	for _, m := range a.Memberships {
+		_, err := t.tx.ExecContext(ctx, "INSERT INTO asset_albums (asset_id, album_id, first_seen_run) VALUES (?, ?, ?)",
+			a.ID, m.AlbumID, m.FirstSeenRun)
+		if err != nil {
+			return fmt.Errorf("state: assets: %w", err)
+		}
+	}
 	return nil
 }
 
