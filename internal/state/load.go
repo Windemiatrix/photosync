@@ -4,14 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/Windemiatrix/photosync/internal/domain"
 )
 
 // Load reads the state that the last applied run left. It holds the albums,
-// in the order of ID, and the album pairs, in the order of AlbumID, Remote and
-// Root; a slice with no rows is nil. Start, ParentUUID and FolderTitles of an
-// album are empty: only a snapshot fills them.
+// in the order of ID, the album pairs, in the order of AlbumID, Remote and
+// Root, and the assets, in the order of ID, each with its resources in the
+// order in which they were written; a slice with no rows is nil. Times are in
+// UTC. Start, ParentUUID and FolderTitles of an album and AlbumUUIDs of an
+// asset are empty: only a snapshot fills them.
 func (d *DB) Load(ctx context.Context) (domain.State, error) {
 	var s domain.State
 	// One transaction, so that a run writing meanwhile cannot give tables of
@@ -29,7 +32,34 @@ func (d *DB) Load(ctx context.Context) (domain.State, error) {
 			FROM album_map ORDER BY album_id, remote, root`, func(x *domain.AlbumPair) []any {
 			return []any{&x.AlbumID, &x.Remote, &x.Root, &x.DirPath, &x.CreatedBy, &x.NamedAfter}
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		s.Assets, err = list(ctx, t, `SELECT asset_id, cloud_asset_guid, uuid, library, target_library,
+			original_name, taken, tz_offset, subsec, date_source, width, height, is_video, hidden, burst_unselected,
+			in_trash, missing, in_cloud, has_caption_or_keywords FROM assets ORDER BY asset_id`, func(a *domain.Asset) []any {
+			return []any{&a.ID, &a.Key.CloudAssetGUID, &a.Key.UUID, &a.Library, &a.TargetLibrary, &a.OriginalName,
+				moment{&a.Taken}, &a.TZOffset, &a.SubSec, &a.DateSource, &a.Width, &a.Height, &a.IsVideo, &a.Hidden,
+				&a.BurstUnselected, &a.InTrash, &a.Missing, &a.InCloud, &a.HasCaptionOrKeywords}
+		})
+		if err != nil {
+			return err
+		}
+		resources, err := list(ctx, t, `SELECT asset_id, role, filename, size, sha256, md5
+			FROM asset_resources ORDER BY asset_id, pos`, func(x *owned[domain.Resource]) []any {
+			return []any{&x.id, &x.v.Role, &x.v.Filename, &x.v.Size, &x.v.SHA256, &x.v.MD5}
+		})
+		if err != nil {
+			return err
+		}
+		at := make(map[domain.AssetID]*domain.Asset, len(s.Assets))
+		for i := range s.Assets {
+			at[s.Assets[i].ID] = &s.Assets[i]
+		}
+		for _, x := range resources {
+			at[x.id].Resources = append(at[x.id].Resources, x.v)
+		}
+		return nil
 	})
 	if err != nil {
 		return domain.State{}, err
@@ -54,4 +84,21 @@ func list[T any](ctx context.Context, t *Tx, query string, fields func(*T) []any
 		return nil, fmt.Errorf("state: load: %w", err)
 	}
 	return out, nil
+}
+
+type owned[T any] struct {
+	id domain.AssetID
+	v  T
+}
+
+type moment struct{ t *time.Time }
+
+func (m moment) Scan(v any) error {
+	s, _ := v.(string)
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return errTime
+	}
+	*m.t = t
+	return nil
 }
