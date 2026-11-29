@@ -168,4 +168,13 @@ var ru = map[string]string{
 
 	"err.config.untitled_event_removed":     "ключ снят: событие без описания называется только датой, например «05-01»",
 	"err.config.untitled_event_removed.fix": "удалите строку",
+
+	"ui.unit.b":   "Б",
+	"ui.unit.kb":  "КБ",
+	"ui.unit.mb":  "МБ",
+	"ui.unit.gb":  "ГБ",
+	"ui.unit.tb":  "ТБ",
+	"ui.unit.h":   "ч",
+	"ui.unit.min": "мин",
+	"ui.unit.s":   "с",
 }
