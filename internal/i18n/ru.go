@@ -180,4 +180,16 @@ var ru = map[string]string{
 	"ui.unit.h":   "ч",
 	"ui.unit.min": "мин",
 	"ui.unit.s":   "с",
+
+	"ui.confirm.hint":             "[д/Н]",
+	"ui.progress.percent":         "%[1]s" + nbsp + "%%",
+	"ui.progress.items.one":       "%[1]s из %[2]s" + nbsp + "шт",
+	"ui.progress.items.few":       "%[1]s из %[2]s" + nbsp + "шт",
+	"ui.progress.items.many":      "%[1]s из %[2]s" + nbsp + "шт",
+	"ui.progress.done_items.one":  "%[1]s" + nbsp + "шт",
+	"ui.progress.done_items.few":  "%[1]s" + nbsp + "шт",
+	"ui.progress.done_items.many": "%[1]s" + nbsp + "шт",
+	"ui.progress.bytes":           "%[1]s из %[2]s",
+	"ui.progress.speed":           "%[1]s/с",
+	"ui.progress.eta":             "осталось ~%[1]s",
 }
