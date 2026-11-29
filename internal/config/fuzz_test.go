@@ -45,6 +45,12 @@ func FuzzParse(f *testing.F) {
 			}
 			return
 		}
+		for _, p := range cfg.Sync.Exclude {
+			q := strings.TrimSuffix(strings.TrimPrefix(p, "/"), "/")
+			if _, err := path.Match(q, q); err != nil || q == "" || path.Clean("/"+q) != "/"+q || strings.ContainsFunc(q, func(c rune) bool { return c < 0x20 || c >= 0x7f && c <= 0x9f }) {
+				t.Fatalf("exclude pattern %q passed Validate", p)
+			}
+		}
 		names := map[string]bool{}
 		for _, s := range specs {
 			if len(s.Targets) == 0 {
