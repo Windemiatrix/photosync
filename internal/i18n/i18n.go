@@ -122,8 +122,7 @@ func roundDiv(b, step int64) int64 {
 
 // T returns the message of key with args in place of its verbs %[1]s, %[2]s
 // and so on; a key that the catalog lacks comes back as it is. args are not
-// escaped: a value from a file or the cloud must pass the escaping of the
-// terminal output first.
+// escaped: values from a file, Photos or the cloud pass Escape first.
 func (c Catalog) T(key string, args ...any) string {
 	msg, ok := c.msgs[key]
 	if !ok {
