@@ -1,0 +1,171 @@
+package i18n
+
+var en = map[string]string{
+	"err.config.album_template_removed":     "the key is gone",
+	"err.config.album_template_removed.fix": "set the album in sync.templates.photos and the cloud folder in sync.templates.cloud",
+
+	"err.config.albums_root_removed":     "the key is gone: there is no albums folder",
+	"err.config.albums_root_removed.fix": "delete the line; sync.templates sets the layout",
+
+	"err.config.burst_invalid":     "there is no such policy for burst shots",
+	"err.config.burst_invalid.fix": "write “all” or “selected_only”",
+
+	"err.config.cloud_template_char":     "the text of the cloud template holds a character or a name that the cloud cannot keep as it is, and the folder would not read back",
+	"err.config.cloud_template_char.fix": `remove \ : * ? " < > | and control characters, a dot at the start of a level and a dot or space at its end; a level without fields must not be “CON”, “NUL” and the like`,
+
+	"err.config.conflict_invalid":     "there is no such conflict policy",
+	"err.config.conflict_invalid.fix": "write “remote_wins”, “icloud_wins”, “ask” or “skip”",
+
+	"err.config.deletes_invalid":     "it is not chosen, or unknown, what to do with an item deleted on one side",
+	"err.config.deletes_invalid.fix": "write “quarantine”, “none” or “propagate” (docs/config.md explains each), or set it for one run with --deletes",
+
+	"err.config.derived_copy_invalid":     "there is no such policy for a copy of a shot in the cloud, such as a JPEG made from a RAW",
+	"err.config.derived_copy_invalid.fix": "write “replace_with_original”, “keep_both” or “keep_remote”",
+
+	"err.config.duplicate_key":     "the key appears twice in one section",
+	"err.config.duplicate_key.fix": "keep one of them",
+
+	"err.config.edited_dirs_invalid":     "the cloud cannot keep this folder name as it is",
+	"err.config.edited_dirs_invalid.fix": `remove \ / : * ? " < > | and control characters, a leading dot and a trailing dot or space; the name must not be empty, over 255 bytes, or “CON”, “NUL” and the like`,
+
+	"err.config.edited_files_invalid":     "there is no such policy for edit files in the cloud (the folders of sync.edited_dirs)",
+	"err.config.edited_files_invalid.fix": "write “ignore” or “quarantine”",
+
+	"err.config.file_mode_wide":     "other users of this Mac can change the configuration file, and it decides what photosync changes in Photos and in the cloud",
+	"err.config.file_mode_wide.fix": "allow reading and writing to yourself only — run the command below in Terminal",
+
+	"err.config.file_owner_foreign":     "the configuration file belongs to another user of this Mac, who can change it, and the file decides what photosync changes in Photos and in the cloud",
+	"err.config.file_owner_foreign.fix": "make yourself the owner — run the command below in Terminal and enter your Mac password (it is not shown as you type; an administrator account is needed). If you run photosync with sudo, run it without sudo",
+
+	"err.config.hidden_invalid":     "there is no such policy for items hidden in Photos",
+	"err.config.hidden_invalid.fix": "write “sync” or “skip”",
+
+	"err.config.lang_invalid":     "the interface language is missing or unknown",
+	"err.config.lang_invalid.fix": "write “ru” or “en”",
+
+	"err.config.library_invalid":     "the Photos library is not set by a full path",
+	"err.config.library_invalid.fix": "write “auto” (the system library) or the full path of the library, starting with “/” or “~/”, such as “~/Pictures/Photos Library.photoslibrary”",
+
+	"err.config.local_budget_gb_invalid":     "the space on the Mac for files waiting for transfer is out of range",
+	"err.config.local_budget_gb_invalid.fix": "write a number of gigabytes from 1 to 1000000",
+
+	"err.config.max_mbps_invalid":     "the speed limit for the cloud is out of range",
+	"err.config.max_mbps_invalid.fix": "write a number of megabits per second from 0 to 100000; 0 means no limit",
+
+	"err.config.min_free_gb_invalid":     "the space to keep free on the Mac is out of range",
+	"err.config.min_free_gb_invalid.fix": "write a number of gigabytes from 0 to 1000000",
+
+	"err.config.multi_album_invalid":     "there is no such policy for an item in several events",
+	"err.config.multi_album_invalid.fix": "write “closest_date_remove_others” or “closest_date_keep_others”",
+
+	"err.config.multiple_documents":     "the file holds more than one YAML document",
+	"err.config.multiple_documents.fix": "keep one: delete the “---” line and everything after it",
+
+	"err.config.names_invalid":     "the language of month and weekday names is missing while a template spells them out, or is unknown",
+	"err.config.names_invalid.fix": "write “ru” or “en”",
+
+	"err.config.nested_separator_removed":     "the key is gone: folders inside an event folder do not sync (the “Skipped” block)",
+	"err.config.nested_separator_removed.fix": "delete the line",
+
+	"err.config.not_boolean":     "it takes “true” or “false”",
+	"err.config.not_boolean.fix": "write one of them, without quotes in the file",
+
+	"err.config.not_integer":     "it takes a whole number",
+	"err.config.not_integer.fix": "write it without quotes, units or a fraction, such as 20",
+
+	"err.config.not_list":     "it takes a list of values, with no nested lists or sections",
+	"err.config.not_list.fix": "list the values as “[a, b]” or as “- a” lines",
+
+	"err.config.not_section":     "it takes a section of keys; for the whole file, this is not a configuration file",
+	"err.config.not_section.fix": "write the keys indented under the key of the section, as in docs/config.md; for the whole file, check that --config or PHOTOSYNC_CONFIG names the configuration file",
+
+	"err.config.not_string":     "it takes one value, not a list or a section",
+	"err.config.not_string.fix": "write the value on the same line",
+
+	"err.config.parallel_invalid":     "the number of simultaneous transfers to the cloud is out of range",
+	"err.config.parallel_invalid.fix": "write a number from 1 to 1024; 256 usually fits",
+
+	"err.config.path_template_mode":     "the file path template must put the file right in the event folder: start with “{event_path}/”, followed by the file name only, without “/”",
+	"err.config.path_template_mode.fix": "keep “{event_path}/” at the start and remove the other “/”, such as “{event_path}/{original_name}”",
+
+	"err.config.path_template_syntax":     "the file path template cannot be read",
+	"err.config.path_template_syntax.fix": "check that each “{” has a pairing “}” and the braces hold a field name; write a comma and a question mark outside braces as “{comma}” and “{questionmark}”",
+
+	"err.config.photokit_parallel_invalid":     "the number of simultaneous downloads of originals from Photos is out of range",
+	"err.config.photokit_parallel_invalid.fix": "write a number from 1 to 1024; 2 usually fits",
+
+	"err.config.quarantine_keep_days_invalid":     "the cloud quarantine term is out of range",
+	"err.config.quarantine_keep_days_invalid.fix": "write a number of days from 1 to 36500",
+
+	"err.config.remote_mode_invalid":     "the mode of the cloud is missing or unknown",
+	"err.config.remote_mode_invalid.fix": "write “upload-only”, “two-way” or “download-only” (docs/config.md explains each)",
+
+	"err.config.remote_name_duplicate":     "a cloud above in the file already has this name",
+	"err.config.remote_name_duplicate.fix": "give each cloud its own name",
+
+	"err.config.remote_name_invalid":     "the name of the cloud is missing or does not fit: it is part of the token file name and of the --remote flag",
+	"err.config.remote_name_invalid.fix": "write a name of lowercase Latin letters, digits, “-” and “_”, a letter or a digit first, up to 64 characters, such as “yandex”",
+
+	"err.config.remote_priority_invalid":     "the cloud priority list holds a name missing from remotes, or a name twice",
+	"err.config.remote_priority_invalid.fix": "list the names of the clouds from remotes, each once, or delete the key",
+
+	"err.config.remote_type_invalid":     "the type of the cloud is missing, or this version has no such type",
+	"err.config.remote_type_invalid.fix": "write “yandex” in lowercase",
+
+	"err.config.settle_minutes_invalid":     "the time a cloud file must stay unchanged is out of range",
+	"err.config.settle_minutes_invalid.fix": "write a number of minutes from 0 to 525600 (a year)",
+
+	"err.config.state_dir_invalid":     "the folder where photosync keeps its state and reports is not set by a full path",
+	"err.config.state_dir_invalid.fix": "write a path starting with “/” or “~/”, or delete the key to use “~/Library/Application Support/photosync”",
+
+	"err.config.strategy_invalid":     "there is no such action for low space on the Mac",
+	"err.config.strategy_invalid.fix": "write “pause”, “pressure” or “rebuild_library” (docs/config.md explains each)",
+
+	"err.config.syntax":     "the file is not valid YAML",
+	"err.config.syntax.fix": "look for the fault on the line whose number follows the file name, or below it; if there is no number, in the whole file. Common causes: a tab instead of spaces in an indent, no colon and space after a key, a reference *name to an anchor &name that does not exist",
+
+	"err.config.target_invalid":     "the path of the cloud folder is written wrongly",
+	"err.config.target_invalid.fix": "write the path with “/”, such as “Photos/Personal”: no “/” at the end, no two “/” in a row, no “.” or “..” parts and no invisible control characters (tab, line break); a single “/” is the whole cloud, not a folder",
+
+	"err.config.targets_missing":     "it is not set which cloud folder takes the library",
+	"err.config.targets_missing.fix": "set targets.personal (the folder of the personal library), targets.shared (that of the shared one) or both",
+
+	"err.config.targets_nested":     "the folders of the personal and the shared library are one, or one is inside the other, so the files of the two libraries would mix",
+	"err.config.targets_nested.fix": "set two separate folders, such as “Photos/Personal” and “Photos/Shared”",
+
+	"err.config.template_adjacent_fields":     "two fields in a row: it is unclear where the first one ends",
+	"err.config.template_adjacent_fields.fix": "put text between them, such as “ - ”",
+
+	"err.config.template_description_place":     "the description is out of place",
+	"err.config.template_description_place.fix": "put it at the end of the last level, after the year, month or day of that level",
+
+	"err.config.template_digit_after_number":     "a digit right after a number field",
+	"err.config.template_digit_after_number.fix": "put another character before the digit, such as a space",
+
+	"err.config.template_empty_level":     "a level of the template is empty (an empty line of the list)",
+	"err.config.template_empty_level.fix": "delete it or put fields in it",
+
+	"err.config.template_missing_field":     "the template lacks the year, month, day or description",
+	"err.config.template_missing_field.fix": "add the field from the details to the template",
+
+	"err.config.template_repeated_field":     "a field appears twice; spellings of one field, such as “{YYYY}” and “{year}”, are one field",
+	"err.config.template_repeated_field.fix": "keep one",
+
+	"err.config.template_slash":     "a “/” in the cloud template: each level is one folder",
+	"err.config.template_slash.fix": "split the level in two or replace “/” with “-”",
+
+	"err.config.template_unknown_field":     "the braces hold no template field, or a brace has no pair",
+	"err.config.template_unknown_field.fix": "check the field name in docs/config.md, case included (“{YYYY}”, not “{yyyy}”); braces go only around fields",
+
+	"err.config.too_large":     "the file is over %[1]s, while a configuration file takes kilobytes",
+	"err.config.too_large.fix": "check that --config or PHOTOSYNC_CONFIG names the configuration file and not some other file",
+
+	"err.config.unknown_key":     "this version has no such key",
+	"err.config.unknown_key.fix": "check the spelling in docs/config.md or delete the line",
+
+	"err.config.unsupported_formats_invalid":     "there is no such policy for a cloud video that Photos does not take",
+	"err.config.unsupported_formats_invalid.fix": "write “convert_mp4” or “remote_only”",
+
+	"err.config.untitled_event_removed":     "the key is gone: an event with no description is named by its date only, such as “05-01”",
+	"err.config.untitled_event_removed.fix": "delete the line",
+}
