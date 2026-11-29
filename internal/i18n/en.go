@@ -180,4 +180,14 @@ var en = map[string]string{
 	"ui.unit.h":   "h",
 	"ui.unit.min": "min",
 	"ui.unit.s":   "s",
+
+	"ui.confirm.hint":             "[y/N]",
+	"ui.progress.percent":         "%[1]s%%",
+	"ui.progress.items.one":       "%[1]s of %[2]s" + nbsp + "item",
+	"ui.progress.items.many":      "%[1]s of %[2]s" + nbsp + "items",
+	"ui.progress.done_items.one":  "%[1]s" + nbsp + "item",
+	"ui.progress.done_items.many": "%[1]s" + nbsp + "items",
+	"ui.progress.bytes":           "%[1]s of %[2]s",
+	"ui.progress.speed":           "%[1]s/s",
+	"ui.progress.eta":             "~%[1]s left",
 }
