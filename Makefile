@@ -105,7 +105,10 @@ pr-title: ## PR_TITLE follows the title convention (make pr-title PR_TITLE='...'
 help-output: ## Print what a user sees from each command, exit codes included
 	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	go build -o "$$tmp/photosync" ./cmd/photosync || exit 1; \
-	for args in "" "version" "unknown-command"; do \
+	for args in "" "--help" "--lang en --help" "help version" "help verison" \
+		"version" "--version" "version extra" "unknown-command" "verison" \
+		"--lang en unknown-command" "--bogus" "--lang de" \
+		"version --output json" "version --output yaml" "--output xml version"; do \
 		echo "\$$ photosync $$args"; \
 		"$$tmp/photosync" $$args 2>&1; \
 		echo "[exit $$?]"; \
