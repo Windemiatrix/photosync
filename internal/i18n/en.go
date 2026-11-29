@@ -168,4 +168,13 @@ var en = map[string]string{
 
 	"err.config.untitled_event_removed":     "the key is gone: an event with no description is named by its date only, such as “05-01”",
 	"err.config.untitled_event_removed.fix": "delete the line",
+
+	"ui.unit.b":   "B",
+	"ui.unit.kb":  "KB",
+	"ui.unit.mb":  "MB",
+	"ui.unit.gb":  "GB",
+	"ui.unit.tb":  "TB",
+	"ui.unit.h":   "h",
+	"ui.unit.min": "min",
+	"ui.unit.s":   "s",
 }
