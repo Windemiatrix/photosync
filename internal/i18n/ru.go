@@ -1,0 +1,171 @@
+package i18n
+
+var ru = map[string]string{
+	"err.config.album_template_removed":     "ключ снят",
+	"err.config.album_template_removed.fix": "задайте вид альбома в sync.templates.photos, а вид папки в облаке — в sync.templates.cloud",
+
+	"err.config.albums_root_removed":     "ключ снят: отдельной папки альбомов нет",
+	"err.config.albums_root_removed.fix": "удалите строку; раскладку задаёт sync.templates",
+
+	"err.config.burst_invalid":     "нет такой политики для серийной съёмки",
+	"err.config.burst_invalid.fix": "напишите «all» или «selected_only»",
+
+	"err.config.cloud_template_char":     "в тексте шаблона облака символ или имя, которые облако не сохранит как есть, — папка не прочтётся обратно",
+	"err.config.cloud_template_char.fix": `уберите \ : * ? " < > | и управляющие символы, точку в начале уровня, точку или пробел в конце; уровень без полей — не «CON», «NUL» и подобные`,
+
+	"err.config.conflict_invalid":     "нет такой политики конфликтов",
+	"err.config.conflict_invalid.fix": "напишите «remote_wins», «icloud_wins», «ask» или «skip»",
+
+	"err.config.deletes_invalid":     "не выбрано или неизвестно, что делать с объектом, удалённым на одной из сторон",
+	"err.config.deletes_invalid.fix": "напишите «quarantine», «none» или «propagate» (что значит каждое — docs/config.md) или задайте на один запуск флагом --deletes",
+
+	"err.config.derived_copy_invalid":     "нет такой политики для копии снимка в облаке (например, JPEG из RAW)",
+	"err.config.derived_copy_invalid.fix": "напишите «replace_with_original», «keep_both» или «keep_remote»",
+
+	"err.config.duplicate_key":     "ключ повторён в той же секции",
+	"err.config.duplicate_key.fix": "оставьте одно вхождение",
+
+	"err.config.edited_dirs_invalid":     "такое имя папки облако не сохранит как есть",
+	"err.config.edited_dirs_invalid.fix": `уберите \ / : * ? " < > | и управляющие символы, точку в начале, точку или пробел в конце; имя не пустое, не длиннее 255 байт и не «CON», «NUL» и подобные`,
+
+	"err.config.edited_files_invalid":     "нет такой политики для файлов правок в облаке (папки из sync.edited_dirs)",
+	"err.config.edited_files_invalid.fix": "напишите «ignore» или «quarantine»",
+
+	"err.config.file_mode_wide":     "файл конфигурации могут менять другие пользователи этого Mac, а от него зависит, что photosync меняет в «Фото» и в облаке",
+	"err.config.file_mode_wide.fix": "оставьте чтение и запись только себе — выполните в Терминале команду ниже",
+
+	"err.config.file_owner_foreign":     "файл конфигурации принадлежит другому пользователю этого Mac, и тот может его менять, а от файла зависит, что photosync меняет в «Фото» и в облаке",
+	"err.config.file_owner_foreign.fix": "сделайте владельцем себя — выполните в Терминале команду ниже и введите свой пароль от Mac (символы не отображаются; нужна учётная запись администратора). Если запускаете photosync через sudo — запускайте без него",
+
+	"err.config.hidden_invalid":     "нет такой политики для объектов, скрытых в «Фото»",
+	"err.config.hidden_invalid.fix": "напишите «sync» или «skip»",
+
+	"err.config.lang_invalid":     "язык интерфейса не задан или неизвестен",
+	"err.config.lang_invalid.fix": "напишите «ru» или «en»",
+
+	"err.config.library_invalid":     "медиатека «Фото» задана не полным путём",
+	"err.config.library_invalid.fix": "напишите «auto» (системная медиатека) или полный путь к медиатеке, начиная с «/» или «~/», например «~/Pictures/Photos Library.photoslibrary»",
+
+	"err.config.local_budget_gb_invalid":     "место на Mac под файлы, которые ждут передачи, вне допустимого",
+	"err.config.local_budget_gb_invalid.fix": "напишите число гигабайт от 1 до 1000000",
+
+	"err.config.max_mbps_invalid":     "предел скорости обмена с облаком вне допустимого",
+	"err.config.max_mbps_invalid.fix": "напишите число мегабит в секунду от 0 до 100000; 0 — без предела",
+
+	"err.config.min_free_gb_invalid":     "место, которое нужно оставить свободным на Mac, вне допустимого",
+	"err.config.min_free_gb_invalid.fix": "напишите число гигабайт от 0 до 1000000",
+
+	"err.config.multi_album_invalid":     "нет такой политики для объекта в нескольких событиях",
+	"err.config.multi_album_invalid.fix": "напишите «closest_date_remove_others» или «closest_date_keep_others»",
+
+	"err.config.multiple_documents":     "в файле больше одного документа YAML",
+	"err.config.multiple_documents.fix": "оставьте один: удалите строку «---» и всё после неё",
+
+	"err.config.names_invalid":     "язык названий месяцев и дней недели не задан, а шаблон пишет их словом, или такого языка нет",
+	"err.config.names_invalid.fix": "напишите «ru» или «en»",
+
+	"err.config.nested_separator_removed":     "ключ снят: папки внутри папки события не синхронизируются (блок «Пропущено»)",
+	"err.config.nested_separator_removed.fix": "удалите строку",
+
+	"err.config.not_boolean":     "нужно «true» или «false»",
+	"err.config.not_boolean.fix": "напишите одно из них, в файле — без кавычек",
+
+	"err.config.not_integer":     "нужно целое число",
+	"err.config.not_integer.fix": "напишите число без кавычек, единиц и дробной части, например 20",
+
+	"err.config.not_list":     "нужен список значений, без вложенных списков и секций",
+	"err.config.not_list.fix": "перечислите значения в скобках «[a, b]» или строками «- a»",
+
+	"err.config.not_section":     "нужна секция с ключами; если речь обо всём файле — это не файл конфигурации",
+	"err.config.not_section.fix": "запишите ключи с отступом под ключом секции, как в docs/config.md; для всего файла проверьте, что --config или PHOTOSYNC_CONFIG указывает на файл конфигурации",
+
+	"err.config.not_string":     "нужно одно значение, а не список или секция",
+	"err.config.not_string.fix": "напишите значение в той же строке",
+
+	"err.config.parallel_invalid":     "число одновременных передач в облако вне допустимого",
+	"err.config.parallel_invalid.fix": "напишите число от 1 до 1024; обычно подходит 256",
+
+	"err.config.path_template_mode":     "шаблон пути файла должен класть файл прямо в папку события: начинаться с «{event_path}/», а дальше — только имя файла, без «/»",
+	"err.config.path_template_mode.fix": "оставьте «{event_path}/» в начале и уберите остальные «/», например «{event_path}/{original_name}»",
+
+	"err.config.path_template_syntax":     "шаблон пути файла не читается",
+	"err.config.path_template_syntax.fix": "проверьте, что у каждой «{» есть пара «}» и внутри скобок — имя поля; запятую и вопросительный знак вне скобок пишите как «{comma}» и «{questionmark}»",
+
+	"err.config.photokit_parallel_invalid":     "число одновременных скачиваний оригиналов из «Фото» вне допустимого",
+	"err.config.photokit_parallel_invalid.fix": "напишите число от 1 до 1024; обычно подходит 2",
+
+	"err.config.quarantine_keep_days_invalid":     "срок хранения в карантине облака вне допустимого",
+	"err.config.quarantine_keep_days_invalid.fix": "напишите число дней от 1 до 36500",
+
+	"err.config.remote_mode_invalid":     "режим облака не задан или неизвестен",
+	"err.config.remote_mode_invalid.fix": "напишите «upload-only», «two-way» или «download-only» (что значит каждый — docs/config.md)",
+
+	"err.config.remote_name_duplicate":     "это имя уже есть у облака выше в файле",
+	"err.config.remote_name_duplicate.fix": "дайте каждому облаку своё имя",
+
+	"err.config.remote_name_invalid":     "имя облака не задано или не подходит: оно входит в имя файла токенов и в флаг --remote",
+	"err.config.remote_name_invalid.fix": "напишите имя из строчных латинских букв, цифр, «-» и «_», первой — буква или цифра, не длиннее 64 символов, например «yandex»",
+
+	"err.config.remote_priority_invalid":     "в списке приоритета облаков имя, которого нет в remotes, или имя повторено",
+	"err.config.remote_priority_invalid.fix": "перечислите имена облаков из remotes, каждое один раз, или удалите ключ",
+
+	"err.config.remote_type_invalid":     "тип облака не задан или такого типа нет в этой версии",
+	"err.config.remote_type_invalid.fix": "напишите «yandex» строчными буквами",
+
+	"err.config.settle_minutes_invalid":     "время, которое файл в облаке должен лежать без изменений, вне допустимого",
+	"err.config.settle_minutes_invalid.fix": "напишите число минут от 0 до 525600 (год)",
+
+	"err.config.state_dir_invalid":     "папка, где photosync хранит своё состояние и отчёты, задана не полным путём",
+	"err.config.state_dir_invalid.fix": "напишите путь, начиная с «/» или «~/», или удалите ключ — тогда это «~/Library/Application Support/photosync»",
+
+	"err.config.strategy_invalid":     "нет такого действия при нехватке места на Mac",
+	"err.config.strategy_invalid.fix": "напишите «pause», «pressure» или «rebuild_library» (что значит каждое — docs/config.md)",
+
+	"err.config.syntax":     "файл не читается как YAML",
+	"err.config.syntax.fix": "ищите ошибку в строке, номер которой стоит после имени файла, или ниже; если номера нет — во всём файле. Частые причины: отступ табуляцией вместо пробелов, нет двоеточия и пробела после ключа, ссылка *name на якорь &name, которого нет",
+
+	"err.config.target_invalid":     "путь папки в облаке записан неверно",
+	"err.config.target_invalid.fix": "напишите путь через «/», например «Photos/Personal»: без «/» в конце, без двух «/» подряд, без частей «.» и «..» и без невидимых управляющих символов (табуляция, перевод строки); одна «/» — это всё облако, а не папка",
+
+	"err.config.targets_missing":     "не задано, в какую папку облака класть медиатеку",
+	"err.config.targets_missing.fix": "задайте targets.personal (папка личной медиатеки), targets.shared (папка общей) или обе",
+
+	"err.config.targets_nested":     "папки личной и общей медиатеки совпадают или одна лежит внутри другой — файлы двух медиатек смешаются",
+	"err.config.targets_nested.fix": "укажите две отдельные папки, например «Photos/Personal» и «Photos/Shared»",
+
+	"err.config.template_adjacent_fields":     "два поля подряд: не понять, где кончается первое",
+	"err.config.template_adjacent_fields.fix": "поставьте между ними текст, например « - »",
+
+	"err.config.template_description_place":     "описание не на своём месте",
+	"err.config.template_description_place.fix": "поставьте его в конец последнего уровня, после года, месяца или дня того же уровня",
+
+	"err.config.template_digit_after_number":     "цифра сразу после числового поля",
+	"err.config.template_digit_after_number.fix": "поставьте перед цифрой другой символ, например пробел",
+
+	"err.config.template_empty_level":     "пустой уровень шаблона (пустая строка списка)",
+	"err.config.template_empty_level.fix": "удалите её или впишите в неё поля",
+
+	"err.config.template_missing_field":     "в шаблоне нет года, месяца, дня или описания",
+	"err.config.template_missing_field.fix": "добавьте в шаблон поле из подробностей",
+
+	"err.config.template_repeated_field":     "поле повторено; разные написания одного поля, например «{YYYY}» и «{year}», — одно поле",
+	"err.config.template_repeated_field.fix": "оставьте одно",
+
+	"err.config.template_slash":     "«/» в шаблоне облака: каждый уровень — одна папка",
+	"err.config.template_slash.fix": "разбейте уровень на два или замените «/» на «-»",
+
+	"err.config.template_unknown_field":     "в фигурных скобках не поле шаблона, или скобка без пары",
+	"err.config.template_unknown_field.fix": "проверьте имя поля по docs/config.md, с учётом регистра («{YYYY}», а не «{yyyy}»); фигурные скобки — только вокруг полей",
+
+	"err.config.too_large":     "файл больше %[1]s, а файл конфигурации занимает килобайты",
+	"err.config.too_large.fix": "проверьте, что --config или PHOTOSYNC_CONFIG указывает на файл конфигурации, а не на другой файл",
+
+	"err.config.unknown_key":     "такого ключа нет в этой версии",
+	"err.config.unknown_key.fix": "проверьте написание по docs/config.md или удалите строку",
+
+	"err.config.unsupported_formats_invalid":     "нет такой политики для видео в облаке, которое «Фото» не принимает",
+	"err.config.unsupported_formats_invalid.fix": "напишите «convert_mp4» или «remote_only»",
+
+	"err.config.untitled_event_removed":     "ключ снят: событие без описания называется только датой, например «05-01»",
+	"err.config.untitled_event_removed.fix": "удалите строку",
+}
