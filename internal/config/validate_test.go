@@ -3,6 +3,7 @@ package config_test
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Windemiatrix/photosync/internal/config"
@@ -284,6 +285,68 @@ func TestValidateSettings(t *testing.T) {
 	}
 }
 
+func TestValidateExclude(t *testing.T) {
+	t.Parallel()
+	good := []string{"_sync", "/_sync/", "_sync/", "*/черновики", "*/*/*.tmp", "Photos/Personal", "*.tmp", "[2019] Trip", `\[2019\] Trip`, ".hidden", "~/x"}
+	bad := []string{"", "/", "//", "///", "a//b", "//a", "a//", ".", "./a", "a/..", "..", "/../", "a\tb", "a\x7f", "a" + string(rune(0x85)), "[a", `a\`, `a\/`, `a\/b`, "[a/b]", "x/[]"}
+	for _, p := range good {
+		t.Run("good "+p, func(t *testing.T) {
+			t.Parallel()
+			cfg := valid()
+			cfg.Sync.Exclude = []string{p}
+			checkValidate(t, cfg, nil)
+		})
+	}
+	for _, p := range bad {
+		t.Run("bad "+p, func(t *testing.T) {
+			t.Parallel()
+			cfg := valid()
+			cfg.Sync.Exclude = []string{p}
+			checkValidate(t, cfg, fault("sync.exclude[0]", "exclude_invalid", p))
+		})
+	}
+	t.Run("all good in one list", func(t *testing.T) {
+		t.Parallel()
+		cfg := valid()
+		cfg.Sync.Exclude = good
+		checkValidate(t, cfg, nil)
+	})
+	t.Run("only bad items reported", func(t *testing.T) {
+		t.Parallel()
+		cfg := valid()
+		cfg.Sync.Exclude = []string{"ok", "[a", "", "b"}
+		checkValidate(t, cfg, []config.Error{
+			{Key: "sync.exclude[1]", Code: "exclude_invalid", Value: "[a"},
+			{Key: "sync.exclude[2]", Code: "exclude_invalid", Value: ""},
+		})
+	})
+	t.Run("control characters are escaped in the message", func(t *testing.T) {
+		t.Parallel()
+		for _, p := range []string{"a\tb", "a\x7f", "a" + string(rune(0x85))} {
+			cfg := valid()
+			cfg.Sync.Exclude = []string{p}
+			err := cfg.Validate()
+			if err == nil {
+				t.Errorf("Validate() error = nil for %q, want an error", p)
+				continue
+			}
+			if strings.ContainsAny(err.Error(), "\t\x7f"+string(rune(0x85))) {
+				t.Errorf("Validate() message %q has a raw control character", err.Error())
+			}
+		}
+	})
+	t.Run("errors are capped", func(t *testing.T) {
+		t.Parallel()
+		cfg := valid()
+		cfg.Sync.Exclude = slices.Repeat([]string{"[a"}, 150)
+		var joined interface{ Unwrap() []error }
+		err := cfg.Validate()
+		if !errors.As(err, &joined) || len(joined.Unwrap()) != 100 {
+			t.Fatalf("Validate() error = %v, want a join of 100 errors", err)
+		}
+	})
+}
+
 func TestValidateOrder(t *testing.T) {
 	t.Parallel()
 	cfg := valid()
@@ -292,6 +355,7 @@ func TestValidateOrder(t *testing.T) {
 	cfg.Remotes = []config.Remote{remote("a")}
 	cfg.Remotes[0].Type = ""
 	cfg.Sync.RemotePriority = []string{"c"}
+	cfg.Sync.Exclude = []string{".."}
 	cfg.Library, cfg.Lang, cfg.StateDir = "x", "de", "x"
 	cfg.Space.MinFreeGB, cfg.Space.LocalBudgetGB, cfg.Space.Strategy = -1, 0, "x"
 	cfg.PhotoKit.Parallel = 0
@@ -299,6 +363,7 @@ func TestValidateOrder(t *testing.T) {
 		{Key: "sync.policies.conflict", Code: "conflict_invalid", Value: "bogus"},
 		{Key: "sync.path_template", Code: "path_template_syntax", Value: "{bad"},
 		{Key: "sync.remote_priority[0]", Code: "remote_priority_invalid", Value: "c"},
+		{Key: "sync.exclude[0]", Code: "exclude_invalid", Value: ".."},
 		{Key: "library", Code: "library_invalid", Value: "x"},
 		{Key: "lang", Code: "lang_invalid", Value: "de"},
 		{Key: "state_dir", Code: "state_dir_invalid", Value: "x"},

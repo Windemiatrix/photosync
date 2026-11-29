@@ -31,6 +31,9 @@ var en = map[string]string{
 	"err.config.edited_files_invalid":     "there is no such policy for edit files in the cloud (the folders of sync.edited_dirs)",
 	"err.config.edited_files_invalid.fix": "write “ignore” or “quarantine”",
 
+	"err.config.exclude_invalid":     "the exclusion pattern is empty or written wrongly",
+	"err.config.exclude_invalid.fix": `write the path relative to the library folder in the cloud, with “/”, such as “_sync” or “*/*/*.tmp”: no two “/” in a row, no “.” or “..” parts and no invisible control characters (tab, line break); close each “[” with “]” in the same part, write brackets in a folder name as “\[” and “\]”, and do not end a part with “\”`,
+
 	"err.config.file_mode_wide":     "other users of this Mac can change the configuration file, and it decides what photosync changes in Photos and in the cloud",
 	"err.config.file_mode_wide.fix": "allow reading and writing to yourself only — run the command below in Terminal",
 

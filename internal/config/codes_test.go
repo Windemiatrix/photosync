@@ -10,8 +10,8 @@ import (
 func TestCodes(t *testing.T) {
 	t.Parallel()
 	codes := config.Codes()
-	if len(codes) != 56 {
-		t.Errorf("len(Codes()) = %d, want 56", len(codes))
+	if len(codes) != 57 {
+		t.Errorf("len(Codes()) = %d, want 57", len(codes))
 	}
 	if !slices.IsSorted(codes) {
 		t.Errorf("Codes() = %v, want it sorted", codes)

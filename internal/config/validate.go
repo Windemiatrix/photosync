@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"path"
 	"reflect"
 	"slices"
 	"strconv"
@@ -37,11 +38,12 @@ var templateCodes = map[error]string{
 // sync — the policies in the order of their fields, settle_minutes over
 // 525600, quarantine_keep_days over 36500, edited_dirs, the templates photos
 // and cloud and their names, the text of the cloud template, then
-// path_template and remote_priority — then library, lang, state_dir, space,
-// photokit.parallel, and each remote in the order of the file: name, type,
-// mode, targets, limits. Code names the rule: "<key>_invalid" for a value out
-// of its set or range, where <key> is the last element of Key, such as
-// "conflict_invalid", but "photokit_parallel_invalid" and "remote_name_invalid",
+// path_template, remote_priority and exclude — then library, lang,
+// state_dir, space, photokit.parallel, and each remote in the order of the
+// file: name, type, mode, targets, limits. Code names the rule:
+// "<key>_invalid" for a value out of its set or range, where <key> is the
+// last element of Key, such as "conflict_invalid", but
+// "photokit_parallel_invalid" and "remote_name_invalid",
 // "remote_type_invalid", "remote_mode_invalid" for a remote; "template_<rule>"
 // for a template, with Key "sync.templates.cloud[1]" for its second level;
 // "cloud_template_char" for text that a cloud name cannot hold;
@@ -103,6 +105,11 @@ func (c Config) Validate() error {
 		}
 		listed[name] = true
 	}
+	for i, p := range c.Sync.Exclude {
+		if badPattern(p) {
+			fail(fmt.Sprintf("sync.exclude[%d]", i), "exclude_invalid", p)
+		}
+	}
 	if c.Library != "auto" && !absolute(c.Library) {
 		fail("library", "library_invalid", c.Library)
 	}
@@ -132,6 +139,21 @@ var (
 	langs      = []string{"ru", "en"}
 	strategies = []string{"pause", "pressure", "rebuild_library"}
 )
+
+// A pattern matches a path element by element once one "/" is dropped at
+// each end, so an element must parse alone and obey the rule of a root.
+func badPattern(p string) bool {
+	q, ok := root(strings.TrimSuffix(p, "/"))
+	if !ok {
+		return true
+	}
+	for part := range strings.SplitSeq(q, "/") {
+		if _, err := path.Match(part, ""); err != nil {
+			return true
+		}
+	}
+	return false
+}
 
 // The caller expands "~/" by the home directory.
 func absolute(p string) bool {
