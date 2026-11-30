@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("sync:\n  policies: {deletes: none}\nremotes:\n  - name: disk\n    type: yandex\n    mode: upload-only\n    targets: {shared: /Photos, personal: Photos/a}\n")

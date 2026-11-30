@@ -64,6 +64,29 @@ linters:
             - {pkg: github.com/Windemiatrix/go-libs/osxphotos/albuminfo, desc: "app reaches the photo library through the PhotoLibrary interface"}
             - {pkg: github.com/Windemiatrix/go-libs/osxphotos/query, desc: "app reaches the photo library through the PhotoLibrary interface"}
             - {pkg: github.com/Windemiatrix/go-libs/osxphotos/photokit, desc: "app reaches the photo library through the PhotoLibrary interface"}
+        rapid:
+          list-mode: lax
+          files:
+            - "$all"
+            - "!$test"
+            - "!**/internal/testkit/**"
+          deny:
+            - {pkg: pgregory.net/rapid, desc: "rapid is MPL-2.0 and test-only: import it from tests and internal/testkit"}
+        yaml:
+          list-mode: lax
+          files:
+            - "$all"
+            - "!**/internal/config/**"
+          deny:
+            - {pkg: go.yaml.in/yaml/v3, desc: "only internal/config reads YAML; YAML output goes through go-libs/cliout"}
+        sqlite:
+          list-mode: lax
+          files:
+            - "$all"
+            - "!**/internal/state/**"
+          deny:
+            - {pkg: database/sql, desc: "only internal/state opens a database; the photo library is read through go-libs/osxphotos"}
+            - {pkg: modernc.org/sqlite, desc: "only internal/state opens a database; the photo library is read through go-libs/osxphotos"}
         outer:
           list-mode: lax
           files:

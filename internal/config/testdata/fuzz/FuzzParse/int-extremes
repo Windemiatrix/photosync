@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("space: {min_free_gb: 9223372036854775807}\nremotes:\n  - name: disk\n    limits: {parallel: 9223372036854775807, max_mbps: -9223372036854775808}\n")

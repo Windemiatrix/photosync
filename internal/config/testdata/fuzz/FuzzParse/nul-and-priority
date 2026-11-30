@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("sync:\n  remote_priority: [x, x]\nremotes:\n  - name: x\n    type: yandex\n    mode: upload-only\n    targets: {personal: \"A\\0B\"}\n  - name: r\n    type: yandex\n    mode: upload-only\n    targets: {shared: \"A\\eB\"}\n")

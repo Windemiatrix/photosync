@@ -69,7 +69,7 @@ func TestBuild(t *testing.T) {
 		}
 		library = append(library, a)
 	}
-	uuidOf := map[domain.AlbumID]string{cats: "u-cats", holidays: "u-hol", trip: "u-trip", bareDay: "u-bare", slash: "u-slash"}
+	uuidOf := map[domain.AlbumID]string{cats: "u-cats", holidays: "u-hol", trip: "u-trip", bareDay: "u-bare", slash: "u-slash", 15: "u-new"}
 	asset := func(id domain.AssetID, name string, size int64, taken time.Time, run string, in ...domain.AlbumID) domain.Asset {
 		a := domain.Asset{
 			ID: id, Key: domain.AssetKey{CloudAssetGUID: fmt.Sprintf("guid-%d", id), UUID: fmt.Sprintf("uuid-%d", id)},
@@ -284,14 +284,21 @@ func TestBuild(t *testing.T) {
 	history5 := domain.AssetHistory{AssetID: 7, Key: restored5.Key}
 	replacedTrip, movTrip := file(personal, tripDir+"/IMG_0001.HEIC", 120, "b1", settled), file(personal, tripDir+"/IMG_0001.mov", 30, "v1", settled)
 	changedMov := file(personal, holidaysDir+"/IMG_0001.MOV", 35, "v2", settled)
-	iCloudWins, partyOther := p, other
+	iCloudWins, remoteWins, partyOther := p, p, other
 	iCloudWins.Conflict, partyOther.Path, partyOther.AlbumID = domain.ConflictICloudWins, partyDir+"/IMG_0001.HEIC", party
+	remoteWins.Conflict = domain.ConflictRemoteWins
+	tripCopy := took(paired, file(personal, tripDir+"/IMG_0002.HEIC", 200, "b2", settled), trip)
+	tripCopy.ID = 0
 	new3, new4 := file(personal, holidaysDir+"/IMG_0003.HEIC", 300, "c3", settled), file(personal, holidaysDir+"/IMG_0004.HEIC", 400, "c4", settled)
 	new5, trip2 := file(personal, holidaysDir+"/IMG_0005.HEIC", 500, "c5", settled), file(personal, tripDir+"/IMG_0002.HEIC", 200, "b2", settled)
 	h8, kept8 := asset(8, "IMG_0002.HEIC", 200, may1, "run-2", holidays), paired
 	kept8.ID, kept8.Remote = 3, "beta"
 	importNew := func(remote string, e domain.RemoteEntry) domain.Op {
 		return relink("R-LINK-02", holidays, imported(domain.Link{Remote: remote, Role: original, Status: domain.StatusActive}, e, holidays))
+	}
+	alongBeta := func(o domain.Op, e domain.RemoteEntry) domain.Op {
+		o.Links = append(o.Links, imported(domain.Link{Remote: "beta", Role: original, Status: domain.StatusActive}, e, holidays))
+		return o
 	}
 	counted := func(code, remote, count string) domain.Notice {
 		return domain.Notice{Code: code, Params: []string{remote, count}}
@@ -320,6 +327,15 @@ func TestBuild(t *testing.T) {
 	sharedHolidays := domain.AlbumPair{AlbumID: holidays, Remote: "alpha", Root: shared, DirPath: holidaysDir, CreatedBy: domain.OriginRemote}
 	sharedPut := put(9, holidaysDir+"/IMG_0009.HEIC", original, holidays, 900)
 	sharedPut.DstRoot, sharedPut.Links[0].Root = shared, shared
+	sharedFolder, youngShared := domain.RemoteEntry{Root: shared, Path: holidaysDir, IsDir: true, MTime: settled}, file(shared, lowHolidays+"/IMG_0005.HEIC", 50, "y7", young)
+	numbered := func(a domain.Asset, id domain.AssetID) domain.Asset {
+		a.ID = id
+		return a
+	}
+	inShared := func(n domain.Notice) domain.Notice {
+		n.Params[1] = string(shared)
+		return n
+	}
 	bareAlbums := append(slices.Clone(albums), inYear(bareDay, "u-bare", "05/01", may1.Add(-2*time.Hour)))
 	bareLibrary := append(slices.Clone(library), domain.Album{UUID: "u-bare", Title: "05/01", Start: may1.Add(-2 * time.Hour), ParentUUID: "u-2024", FolderTitles: []string{"2024"}})
 	onBareDay := func(s domain.LibrarySnapshot) domain.LibrarySnapshot {
@@ -365,6 +381,29 @@ func TestBuild(t *testing.T) {
 	themedAlbums[2], themedLibrary[2].Title = themed, "Holidays"
 	themedSnapshot := snapshot()
 	themedSnapshot.Albums = themedLibrary
+	themedWith := func(as ...domain.Asset) domain.LibrarySnapshot {
+		s := snapshot(as...)
+		s.Albums = themedLibrary
+		return s
+	}
+	binnedAlbums, binnedLibrary := slices.Clone(themedAlbums), slices.Clone(themedLibrary)
+	binnedAlbums[2].InTrash, binnedLibrary[2].InTrash = true, true
+	binnedShot := snapshot(a7)
+	binnedShot.Albums = binnedLibrary
+	retitledAlbums := append(slices.Clone(themedAlbums), inYear(15, "u-new", "05/01 Holidays", may1.Add(-2*time.Hour)))
+	retitledShot := snapshot(a7)
+	retitledShot.Albums = append(slices.Clone(themedLibrary),
+		domain.Album{UUID: "u-new", Title: "05/01 Holidays", Start: may1.Add(-2 * time.Hour), ParentUUID: "u-2024", FolderTitles: []string{"2024"}})
+	dotted := p
+	dotted.Templates.Cloud = []string{"{YYYY}", "{MM}.{DD} {Description}"}
+	ofNewEvent, onlyOfNewEvent := asset(8, "IMG_0009.HEIC", 900, may1, "run-2", 15), asset(1, "IMG_0009.HEIC", 900, may1, "run-2", 15)
+	newEventShot, dottedEventShot := snapshot(a7, ofNewEvent), snapshot(onlyOfNewEvent)
+	newEventShot.Albums, dottedEventShot.Albums = retitledShot.Albums, retitledShot.Albums
+	dottedHolidays := alphaHolidays
+	dottedHolidays.DirPath = "2024/05.01 Holidays"
+	dottedFile := file(personal, dottedHolidays.DirPath+"/IMG_0003.HEIC", 300, "c3", settled)
+	quarantined7 := domain.Op{Kind: domain.OpQuarantine, Remote: "alpha", Root: personal, Src: e1.Path, DstRoot: personal, Dst: dropped.QuarantinePath,
+		Asset: 7, Rule: "R-OBJECT-04", Links: []domain.Link{dropped}}
 	fieldsOf := func(s domain.LibrarySnapshot) func(domain.AssetKey) template.Photo {
 		return func(k domain.AssetKey) template.Photo {
 			for _, a := range s.Assets {
@@ -623,6 +662,13 @@ func TestBuild(t *testing.T) {
 				Notices: []domain.Notice{doubles(holidaysDir, lowHolidays), doubles(holidaysDir+"/IMG_0001 (1).HEIC", youngTwin.Path), settling(youngTwin.Path)},
 			},
 			delta(a7, loose8), nil},
+		{"a new asset of the shared library does not go up into a folder of the shared root that differs from another in case alone, while a new asset goes up into the folder of that name under the personal root",
+			state(nil, pairs{alphaHolidays, sharedHolidays}), snapshot(h8, new9), scans{"alpha": {youngShared, sharedFolder}}, specs{alpha}, "", p, event,
+			domain.Plan{
+				Ops:     ops{put(1, holidaysDir+"/IMG_0002.HEIC", original, holidays, 200)},
+				Notices: []domain.Notice{inShared(doubles(holidaysDir, lowHolidays)), inShared(settling(youngShared.Path))},
+			},
+			delta(numbered(h8, 1), numbered(new9, 2)), nil},
 		{"under propagate a file whose path differs from another in case alone keeps its asset and its Live Photo video in the cloud, and the other file is still imported",
 			state(assets{withVideo(a7)}, pairs{alphaHolidays}, photo, video), snapshot(), scans{"alpha": {stray, ev, e1}}, specs{alpha}, "", propagate, event,
 			domain.Plan{
@@ -791,19 +837,56 @@ func TestBuild(t *testing.T) {
 				Notices: []domain.Notice{{Code: "plan.conflict_settled", Params: []string{"beta", "IMG_0001.HEIC", "uuid-7", "icloud_wins"}}},
 			},
 			delta(in7Trip), nil},
+		{"a conflict that the state does not keep is settled by the conflict policy with a notice: under remote_wins the asset ends in the event of its file alone",
+			state(assets{a7}, pairs{betaHolidays, betaTrip}, other), snapshot(in7Trip), scans{"beta": {partyFile, holidaysFolder}}, specs{beta}, "", remoteWins, event,
+			domain.Plan{
+				Ops: ops{
+					creating(party),
+					holding(album(domain.OpAlbumAdd, 7, party, "R-LINK-07"), took(other, partyFile, party)),
+					album(domain.OpAlbumRemove, 7, trip, "R-LINK-07"),
+				},
+				Albums:  []domain.Album{partyAlbum},
+				Pairs:   pairs{pair(party, "beta", personal, partyDir, domain.OriginRemote)},
+				Notices: []domain.Notice{{Code: "plan.conflict_settled", Params: []string{"beta", "IMG_0001.HEIC", "uuid-7", "remote_wins"}}},
+			},
+			delta(in7Trip), nil},
+		{"under remote_wins the file of a second remote follows to the event of the cloud",
+			state(assets{a7}, pairs{alphaHolidays, betaHolidays, betaTrip}, photo, other), snapshot(in7Trip),
+			scans{"alpha": {e1}, "beta": {partyFile, holidaysFolder}}, specs{alpha, beta}, "", remoteWins, event,
+			domain.Plan{
+				Ops: ops{
+					creating(party),
+					moved(photo, personal, partyDir+"/IMG_0001.HEIC", party, "R-OBJECT-05"),
+					holding(album(domain.OpAlbumAdd, 7, party, "R-LINK-07"), took(other, partyFile, party)),
+					album(domain.OpAlbumRemove, 7, trip, "R-LINK-07"),
+				},
+				Albums:  []domain.Album{partyAlbum},
+				Pairs:   pairs{pair(party, "beta", personal, partyDir, domain.OriginRemote), pair(party, "alpha", personal, partyDir, domain.OriginICloud)},
+				Notices: []domain.Notice{{Code: "plan.conflict_settled", Params: []string{"beta", "IMG_0001.HEIC", "uuid-7", "remote_wins"}}},
+			},
+			delta(in7Trip), nil},
+		{"first sync: a file in the directory of another event joins that event and the asset keeps its own",
+			state(assets{a7}, pairs{alphaHolidays, alphaTrip}, photo), snapshot(a7, m8trip), scans{"alpha": {e2, e1}}, specs{alpha}, "", p, event,
+			domain.Plan{Ops: ops{
+				{Kind: domain.OpCopy, Remote: "alpha", Root: personal, Src: e2.Path, DstRoot: personal, Dst: tripCopy.Path, Asset: 8, Rule: "R-OBJECT-03", Links: []domain.Link{tripCopy}},
+				holding(album(domain.OpAlbumAdd, 8, holidays, "R-LINK-03"), paired),
+			}},
+			delta(a7, m8trip), nil},
 		{"upload-only: new files of the cloud stay out of iCloud and an edit stays where it is, and notices count them",
 			state(assets{a7}, pairs{alphaHolidays}, photo), snapshot(a7), scans{"alpha": {new4, e1, edit2, new3}}, specs{alphaUp}, "", p, event,
 			domain.Plan{Notices: []domain.Notice{counted("plan.edits_left", "alpha", "1"), counted("plan.not_imported", "alpha", "2")}}, delta(a7), nil},
-		{"new files that one remote imports wait in another for a later run with a notice of their number, while that remote imports a new file of its own, brings a changed file back by its link and sets an edit aside",
+		{"download-only: edits stay where they are while the policy takes edits to quarantine, and a notice counts them",
+			state(nil, nil), snapshot(), scans{"alpha": {edit3, edit2}}, specs{down}, "", edits, event,
+			domain.Plan{Notices: []domain.Notice{counted("plan.edits_left", "alpha", "2")}}, delta(), nil},
+		{"new files that one remote imports are linked in another along, while that remote imports a new file of its own, brings a changed file back by its link and sets an edit aside",
 			state(assets{a7}, pairs{alphaHolidays, betaHolidays}, other), snapshot(),
 			scans{"alpha": {new4, new3}, "beta": {new5, edit2, new4, replaced, new3}}, specs{alpha, beta}, "", edits, event,
 			domain.Plan{
 				Ops: ops{
 					{Kind: domain.OpQuarantine, Remote: "beta", Root: personal, Src: edit2.Path, DstRoot: personal, Dst: quarantined + edit2.Path, Rule: "R-STATUS-10"},
-					importNew("alpha", new3), importNew("alpha", new4),
+					alongBeta(importNew("alpha", new3), new3), alongBeta(importNew("alpha", new4), new4),
 					relink("R-LINK-11", holidays, imported(other, replaced, holidays)), importNew("beta", new5),
 				},
-				Notices: []domain.Notice{counted("plan.waiting_import", "beta", "2")},
 			},
 			delta(), nil},
 		{"an edit stays where it is while a lesser copy that matching finds goes to quarantine, and a notice counts the edit",
@@ -869,7 +952,7 @@ func TestBuild(t *testing.T) {
 			state(assets{a7, s9}, pairs{alphaHolidays}, photo, link9), inVacation(snapshot(a7, s9)), scans{"alpha": {file9, e1}}, specs{alpha}, "", p, event,
 			domain.Plan{
 				Ops:   ops{moved(photo, personal, vacationDir+"/IMG_0001.HEIC", holidays, "R-LAYOUT-11")},
-				Pairs: pairs{{AlbumID: holidays, Remote: "alpha", Root: shared, DirPath: holidaysDir, CreatedBy: domain.OriginRemote}, vacationPair},
+				Pairs: pairs{vacationPair, {AlbumID: holidays, Remote: "alpha", Root: shared, DirPath: holidaysDir, CreatedBy: domain.OriginRemote}},
 			},
 			domain.SnapshotDelta{Assets: assets{a7, s9}, Albums: vacationAlbums}, nil},
 		{"a folder of an album that the user renamed in the cloud renames the album in iCloud and takes its pair along, and a new asset of the album goes up there, while new assets of another album and of the shared root go to the folders of their pairs",
@@ -994,9 +1077,41 @@ func TestBuild(t *testing.T) {
 		{"upload-only: a file of the user that matching finds for an asset in no event stays where it is, without a link, and is reported",
 			state(nil, pairs{alphaHolidays}), snapshot(alone2), scans{"alpha": {lone2}}, specs{alphaUp}, "", p, event,
 			domain.Plan{Notices: []domain.Notice{counted("plan.not_imported", "alpha", "1")}}, delta(alone2), nil},
-		{"a new file in the directory of the pair of an album that left the templates goes into that album",
+		{"a new file in the directory of the pair of an album that left the templates waits there",
 			state(nil, pairs{alphaHolidays}), themedSnapshot, scans{"alpha": {new3}}, specs{alpha}, "", p, event,
-			domain.Plan{Ops: ops{importNew("alpha", new3)}}, domain.SnapshotDelta{Albums: themedAlbums}, nil},
+			domain.Plan{Notices: []domain.Notice{skippedDir(holidaysDir)}}, domain.SnapshotDelta{Albums: themedAlbums}, nil},
+		{"an album renamed past the Photos template keeps its files where they are",
+			state(assets{a7}, pairs{alphaHolidays}, photo), themedWith(a7), scans{"alpha": {e1}}, specs{alpha}, "", p, event,
+			domain.Plan{Notices: []domain.Notice{skippedDir(holidaysDir)}}, domain.SnapshotDelta{Assets: assets{a7}, Albums: themedAlbums}, nil},
+		{"a new cloud template keeps the directories of pairs",
+			state(assets{a7}, pairs{alphaHolidays}, photo), snapshot(a7, n8), scans{"alpha": {e1}}, specs{alpha}, "", dotted, event,
+			domain.Plan{Ops: ops{put(8, holidaysDir+"/IMG_0001 (1).HEIC", original, holidays, 200), put(8, holidaysDir+"/IMG_0001 (1).mov", live, holidays, 30)}},
+			delta(a7, n8), nil},
+		{"an album renamed past the Photos template keeps its pair, which neither moves nor goes to a new event of its old title",
+			domain.State{Assets: assets{a7}, Albums: retitledAlbums, AlbumPairs: pairs{alphaHolidays}, Links: []domain.Link{photo}}, retitledShot,
+			scans{"alpha": {e1}}, specs{alpha}, "", p, event,
+			domain.Plan{Notices: []domain.Notice{skippedDir(holidaysDir)}}, domain.SnapshotDelta{Assets: assets{a7}, Albums: retitledAlbums}, nil},
+		{"a new event of the old title of an album renamed past the Photos template goes up beside its pair, into a numbered directory of its own",
+			domain.State{Assets: assets{a7}, Albums: retitledAlbums, AlbumPairs: pairs{alphaHolidays}, Links: []domain.Link{photo}}, newEventShot,
+			scans{"alpha": {e1}}, specs{alpha}, "", p, event,
+			domain.Plan{
+				Ops:     ops{put(8, holidaysDir+" (1)/IMG_0009.HEIC", original, 15, 900)},
+				Pairs:   pairs{pair(15, "alpha", personal, holidaysDir+" (1)", domain.OriginICloud)},
+				Notices: []domain.Notice{skippedDir(holidaysDir)},
+			},
+			domain.SnapshotDelta{Assets: assets{a7, ofNewEvent}, Albums: retitledAlbums}, nil},
+		{"under a cloud template with a dot the number of the directory of a new event goes before the last dot",
+			domain.State{Albums: retitledAlbums, AlbumPairs: pairs{dottedHolidays}}, dottedEventShot,
+			scans{"alpha": {dottedFile}}, specs{alpha}, "", dotted, event,
+			domain.Plan{
+				Ops:     ops{put(1, "2024/05 (1).01 Holidays/IMG_0009.HEIC", original, 15, 900)},
+				Pairs:   pairs{pair(15, "alpha", personal, "2024/05 (1).01 Holidays", domain.OriginICloud)},
+				Notices: []domain.Notice{skippedDir(dottedHolidays.DirPath)},
+			},
+			domain.SnapshotDelta{Assets: assets{onlyOfNewEvent}, Albums: retitledAlbums}, nil},
+		{"an album renamed past the Photos template and then deleted takes its files to quarantine", // covers: R-OBJECT-04
+			state(assets{a7}, pairs{alphaHolidays}, photo), binnedShot, scans{"alpha": {e1}}, specs{alpha}, "", p, event,
+			domain.Plan{Ops: ops{quarantined7}}, domain.SnapshotDelta{Assets: assets{a7}, Albums: binnedAlbums}, nil},
 		{"an asset that the state holds after its links have left gets no first placement",
 			state(assets{n1}, pairs{alphaHolidays}), snapshot(n1), nil, specs{alpha}, "", p, event,
 			domain.Plan{Notices: []domain.Notice{skippedAsset("IMG_0001.HEIC", "uuid-1")}}, delta(n1), nil},
@@ -1073,6 +1188,338 @@ func TestBuild(t *testing.T) {
 			}
 			if after := fmt.Sprintf("%+v", in); after != input {
 				t.Errorf("Build changed its input or shares a slice with it:\n%s\nwant\n%s", after, input)
+			}
+		})
+	}
+}
+
+// Each row is the world of a run where the user renamed in the cloud the
+// folder of an album that holds a photo with its RAW file and changed the
+// files of that pair, then the world of the next run, as the first leaves it
+// once every operation succeeds. The expected operations and links follow the
+// rules on components, detached links and new files, not the code.
+func TestBuildRAWPairInRenamedFolder(t *testing.T) {
+	t.Parallel()
+	const (
+		personal                = domain.LibraryPersonal
+		original, raw           = domain.RoleOriginal, domain.RoleRAWPair
+		holidaysDir, renamedDir = "2024/05-01 - Holidays", "2024/05-01 - Holidays 1"
+
+		year, holidays domain.AlbumID = 1, 10
+	)
+	now := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
+	settled, may1 := now.Add(-time.Hour), time.Date(2024, 5, 1, 12, 0, 0, 0, time.UTC)
+	albums := []domain.Album{
+		{ID: year, UUID: "u-2024", Key: `[] "2024"`, KeySource: domain.KeyPath, Kind: domain.KindFolder, Title: "2024"},
+		{
+			ID: holidays, UUID: "u-hol", Key: `["2024"] "05/01 Holidays"`, KeySource: domain.KeyPath, Kind: domain.KindEvent,
+			Title: "05/01 Holidays", Start: may1.Add(-2 * time.Hour), ParentID: year, ParentUUID: "u-2024", FolderTitles: []string{"2024"},
+		},
+	}
+	library := []domain.Album{
+		{UUID: "u-2024", Kind: domain.KindFolder, Title: "2024"},
+		{UUID: "u-hol", Title: "05/01 Holidays", Start: may1.Add(-2 * time.Hour), ParentUUID: "u-2024", FolderTitles: []string{"2024"}},
+	}
+	asset := func(id domain.AssetID, name string, size int64, more ...domain.Resource) domain.Asset {
+		return domain.Asset{
+			ID: id, Key: domain.AssetKey{CloudAssetGUID: fmt.Sprintf("guid-%d", id), UUID: fmt.Sprintf("uuid-%d", id)},
+			Library: personal, TargetLibrary: personal, OriginalName: name, Taken: may1, Width: 4032, Height: 3024,
+			Resources:  append([]domain.Resource{{Role: domain.ResourceOriginal, Filename: name, Size: size}}, more...),
+			AlbumUUIDs: []string{"u-hol"}, Memberships: []domain.Membership{{AlbumID: holidays, FirstSeenRun: "run-1"}},
+		}
+	}
+	shot := asset(7, "IMG_0001.HEIC", 100, domain.Resource{Role: domain.ResourceRAWPair, Filename: "IMG_0001.DNG", Size: 300})
+	// A folder reads as renamed only by a file of the original role found in
+	// it, which the replaced photo of the pair is not.
+	neighbor := asset(8, "IMG_0002.HEIC", 200)
+	snapshot := func(as ...domain.Asset) domain.LibrarySnapshot {
+		s := domain.LibrarySnapshot{Albums: library}
+		for _, a := range as {
+			a.ID, a.TargetLibrary, a.Memberships = 0, "", nil
+			s.Assets = append(s.Assets, a)
+		}
+		return s
+	}
+	file := func(at string, size int64, md5 string) domain.RemoteEntry {
+		return domain.RemoteEntry{
+			Root: personal, Path: at, Size: size, MD5: md5, SHA256: "s" + md5, ETag: "e" + md5, MTime: settled,
+			Meta: domain.MediaMeta{Taken: may1, Width: 4032, Height: 3024},
+		}
+	}
+	renamed := func(e domain.RemoteEntry) domain.RemoteEntry {
+		e.Path = renamedDir + strings.TrimPrefix(e.Path, holidaysDir)
+		return e
+	}
+	photo, dng, other := file(holidaysDir+"/IMG_0001.HEIC", 100, "a1"), file(holidaysDir+"/IMG_0001.DNG", 300, "r1"), file(holidaysDir+"/IMG_0002.HEIC", 200, "b2")
+	replaced := file(renamedDir+"/IMG_0001.HEIC", 500, "n1")
+	link := func(id domain.LinkID, of domain.AssetID, e domain.RemoteEntry, role domain.LinkRole, level domain.MatchLevel) domain.Link {
+		return domain.Link{
+			ID: id, AssetID: of, Remote: "alpha", Root: e.Root, Path: e.Path, Role: role, AlbumID: holidays,
+			Size: e.Size, SHA256: e.SHA256, MD5: e.MD5, ETag: e.ETag, Level: level, Status: domain.StatusActive,
+		}
+	}
+	photoLink, rawLink := link(1, 7, photo, original, domain.LevelExact), link(2, 7, dng, raw, domain.LevelPairComponent)
+	state := domain.State{
+		Assets: []domain.Asset{shot, neighbor}, Albums: albums,
+		AlbumPairs: []domain.AlbumPair{{
+			AlbumID: holidays, Remote: "alpha", Root: personal, DirPath: holidaysDir, CreatedBy: domain.OriginICloud, NamedAfter: `["2024"] "05/01 Holidays"`,
+		}},
+		Links: []domain.Link{photoLink, rawLink, link(3, 8, other, original, domain.LevelExact)},
+	}
+	as := func(l domain.Link, status domain.LinkStatus, e domain.RemoteEntry) domain.Link {
+		l.Status, l.Root, l.Path = status, e.Root, e.Path
+		return l
+	}
+	imported := func(e domain.RemoteEntry, role domain.LinkRole) domain.Link {
+		return domain.Link{
+			Remote: "alpha", Root: e.Root, Path: e.Path, Role: role, AlbumID: holidays, Size: e.Size, SHA256: e.SHA256, MD5: e.MD5,
+			ETag: e.ETag, MTime: e.MTime, Level: domain.LevelImported, Status: domain.StatusActive,
+		}
+	}
+	pairImport := []domain.Op{{
+		Kind: domain.OpImport, Remote: "alpha", Root: personal, Src: replaced.Path, AlbumID: holidays, Rule: "R-LINK-02",
+		Links: []domain.Link{imported(replaced, original), imported(renamed(dng), raw)},
+	}}
+	replacing := []domain.RemoteEntry{renamed(dng), replaced, renamed(other)}
+
+	for _, c := range []struct {
+		name         string
+		mode         domain.Mode
+		deletes      domain.DeletesPolicy
+		snapshot     domain.LibrarySnapshot
+		scan         []domain.RemoteEntry
+		imports      []domain.Op
+		assetDeletes []string
+		kept         []domain.Link
+		gone         []domain.LinkID
+		quiet        bool
+	}{
+		{"download-only: the photo of an asset gone from the library, moved with its folder, stays linked where it lies, and the next run does not import it",
+			domain.ModeDownloadOnly, domain.DeletesPropagate, snapshot(neighbor), []domain.RemoteEntry{renamed(dng), renamed(photo), renamed(other)},
+			nil, nil, []domain.Link{as(photoLink, domain.StatusDetached, renamed(photo))}, nil, false},
+		{"under none a RAW file moved with its folder while the user deleted its photo stays linked where it lies, and the next run does not import it",
+			domain.ModeTwoWay, domain.DeletesNone, snapshot(shot, neighbor), []domain.RemoteEntry{renamed(dng), renamed(other)},
+			nil, nil, []domain.Link{as(photoLink, domain.StatusDetached, photo), as(rawLink, domain.StatusDetached, renamed(dng))}, nil, false},
+		{"under none a photo that the user replaced while moving it with its folder comes in with its RAW file as one new asset, and the old one is detached",
+			domain.ModeTwoWay, domain.DeletesNone, snapshot(shot, neighbor), replacing,
+			pairImport, nil, []domain.Link{as(photoLink, domain.StatusDetached, photo)}, []domain.LinkID{2}, true},
+		{"under quarantine a photo that the user replaced while moving it with its folder comes in with its RAW file as one new asset, and the old one goes to Recently Deleted",
+			domain.ModeTwoWay, domain.DeletesQuarantine, snapshot(shot, neighbor), replacing,
+			pairImport, []string{"R-STATUS-02"}, []domain.Link{as(photoLink, domain.StatusQuarantinedICloud, photo)}, []domain.LinkID{2}, true},
+		{"under propagate a photo that the user replaced while moving it with its folder comes in with its RAW file as one new asset, and the old one is deleted",
+			domain.ModeTwoWay, domain.DeletesPropagate, snapshot(shot, neighbor), replacing,
+			pairImport, []string{"R-STATUS-06"}, nil, []domain.LinkID{1, 2}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			tmpl, err := template.Parse("{event_path}/{original_name}")
+			if err != nil {
+				t.Fatalf("template.Parse: %v", err)
+			}
+			p := domain.DefaultPolicies()
+			p.Deletes, p.Conflict = c.deletes, domain.ConflictRemoteWins
+			in := plan.Input{
+				State: state, Snapshot: c.snapshot, Scans: map[string][]domain.RemoteEntry{"alpha": c.scan},
+				Remotes:  []domain.RemoteSpec{{Name: "alpha", Mode: c.mode, Capabilities: domain.Capabilities{ContentHash: domain.HashMD5}}},
+				Policies: p, Template: tmpl, Fields: fieldsByKey(c.snapshot), Now: now, RunID: "run-2",
+			}
+			first, delta, err := plan.Build(in)
+			if err != nil {
+				t.Fatalf("Build: %v", err)
+			}
+			var imports []domain.Op
+			var assetDeletes []string
+			for _, o := range first.Ops {
+				switch {
+				case o.Kind == domain.OpImport:
+					imports = append(imports, o)
+				case o.Kind == domain.OpAssetDelete && o.Asset == 7:
+					assetDeletes = append(assetDeletes, o.Rule)
+				case (o.Kind == domain.OpDelete || o.Kind == domain.OpQuarantine) && (o.Asset == 7 || o.Src == renamed(dng).Path):
+					t.Errorf("the first run takes a file of the pair out of the cloud: %+v", o)
+				}
+			}
+			if !reflect.DeepEqual(imports, c.imports) {
+				t.Errorf("the first run imports %+v; want %+v", imports, c.imports)
+			}
+			if !slices.Equal(assetDeletes, c.assetDeletes) {
+				t.Errorf("the first run deletes the old asset by %q; want %q", assetDeletes, c.assetDeletes)
+			}
+			next := after(in, first, delta)
+			byID := map[domain.LinkID]domain.Link{}
+			for _, l := range next.State.Links {
+				byID[l.ID] = l
+			}
+			for _, want := range c.kept {
+				if got, ok := byID[want.ID]; !ok || !reflect.DeepEqual(got, want) {
+					t.Errorf("after the first run link %d = %+v (in the state: %t); want %+v", want.ID, got, ok, want)
+				}
+			}
+			for _, id := range c.gone {
+				if l, ok := byID[id]; ok {
+					t.Errorf("after the first run link %d stays in the state: %+v", id, l)
+				}
+			}
+			again, _, err := plan.Build(next)
+			if err != nil {
+				t.Fatalf("the next Build: %v", err)
+			}
+			for _, o := range again.Ops {
+				if o.Kind == domain.OpImport {
+					t.Errorf("the next run imports %s:%s", o.Root, o.Src)
+				}
+			}
+			if c.quiet && !reflect.DeepEqual(again, domain.Plan{}) {
+				t.Errorf("the next run plans %+v; want nothing", again)
+			}
+		})
+	}
+}
+
+// Each row is the world of a run where an album renamed in iCloud takes its
+// pair to the directory of its new title: with or without another album of
+// the old title whose file lies in the old directory, or while another remote
+// renames the directory of the album once more. Then comes the world of the
+// next run, as the first leaves it once every operation succeeds. The
+// expected pairs and operations follow the rules on album pairs, not the
+// code.
+func TestBuildPairsDirectoryLeftByFollowedPair(t *testing.T) {
+	t.Parallel()
+	const (
+		personal       = domain.LibraryPersonal
+		oldDir, newDir = "2019/01-04 - Holidays", "2019/01-04 - Holidays 2"
+		oldKey, newKey = `["2019"] "01/04 Holidays"`, `["2019"] "01/04 Holidays 2"`
+
+		year, first, second domain.AlbumID = 1, 2, 3
+	)
+	now := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
+	settled, jan4 := now.Add(-time.Hour), time.Date(2019, 1, 4, 12, 0, 0, 0, time.UTC)
+	folder := domain.Album{ID: year, UUID: "u-2019", Key: `[] "2019"`, KeySource: domain.KeyPath, Kind: domain.KindFolder, Title: "2019"}
+	event := func(id domain.AlbumID, uuid string) domain.Album {
+		return domain.Album{
+			ID: id, UUID: uuid, Key: oldKey, KeySource: domain.KeyPath, Kind: domain.KindEvent, Title: "01/04 Holidays",
+			Start: jan4.Add(-2 * time.Hour), ParentID: year, ParentUUID: "u-2019", FolderTitles: []string{"2019"},
+		}
+	}
+	listed := func(a domain.Album) domain.Album {
+		a.ID, a.Key, a.KeySource, a.ParentID = 0, "", "", 0
+		if a.Kind != domain.KindFolder {
+			a.Kind = ""
+		}
+		return a
+	}
+	asset := func(id domain.AssetID, name string, album domain.AlbumID, uuid string) domain.Asset {
+		return domain.Asset{
+			ID: id, Key: domain.AssetKey{CloudAssetGUID: fmt.Sprintf("guid-%d", id), UUID: fmt.Sprintf("uuid-%d", id)},
+			Library: personal, TargetLibrary: personal, OriginalName: name, Taken: jan4, Width: 4032, Height: 3024,
+			Resources:  []domain.Resource{{Role: domain.ResourceOriginal, Filename: name, Size: 100}},
+			AlbumUUIDs: []string{uuid}, Memberships: []domain.Membership{{AlbumID: album, FirstSeenRun: "run-1"}},
+		}
+	}
+	file := func(name, md5 string) domain.RemoteEntry {
+		return domain.RemoteEntry{Root: personal, Path: oldDir + "/" + name, Size: 100, MD5: md5, SHA256: "s" + md5, ETag: "e" + md5, MTime: settled}
+	}
+	link := func(id domain.LinkID, of domain.AssetID, e domain.RemoteEntry, album domain.AlbumID) domain.Link {
+		return domain.Link{
+			ID: id, AssetID: of, Remote: "alpha", Root: e.Root, Path: e.Path, Role: domain.RoleOriginal, AlbumID: album,
+			Size: e.Size, SHA256: e.SHA256, MD5: e.MD5, ETag: e.ETag, Level: domain.LevelExact, Status: domain.StatusActive,
+		}
+	}
+	a1, a2 := asset(1, "IMG_0001.HEIC", first, "u-first"), asset(2, "IMG_0002.HEIC", second, "u-second")
+	e1, e2 := file("IMG_0001.HEIC", "a1"), file("IMG_0002.HEIC", "b2")
+	pair := func(id domain.AlbumID, remote, dir string, by domain.PairOrigin, named string) domain.AlbumPair {
+		return domain.AlbumPair{AlbumID: id, Remote: remote, Root: personal, DirPath: dir, CreatedBy: by, NamedAfter: named}
+	}
+	stale := pair(first, "alpha", oldDir, domain.OriginICloud, oldKey)
+	followed, left := pair(first, "alpha", newDir, domain.OriginICloud, newKey), pair(second, "alpha", oldDir, domain.OriginRemote, oldKey)
+	moving := func(dir string) string {
+		return fmt.Sprintf("%s %s:%s -> %s:%s %s", domain.OpMove, personal, e1.Path, personal, dir+"/IMG_0001.HEIC", "R-LAYOUT-11")
+	}
+	// The pair of alpha stayed behind the rename in iCloud while a run synced
+	// beta alone, where the user renames the directory of the album once more.
+	lastDir, lastKey := "2019/01-04 - Holidays 3", `["2019"] "01/04 Holidays 3"`
+	retitled := event(first, "u-first")
+	retitled.Title, retitled.Key = "01/04 Holidays 2", newKey
+	atNew, atLast := e1, e1
+	atNew.Path, atLast.Path = newDir+"/IMG_0001.HEIC", lastDir+"/IMG_0001.HEIC"
+	inBeta := link(2, 1, atNew, first)
+	inBeta.Remote = "beta"
+	renaming := fmt.Sprintf("%s : -> :%s %s", domain.OpAlbumRename, "01/04 Holidays 3", "R-LAYOUT-12")
+
+	for _, c := range []struct {
+		name   string
+		albums []domain.Album
+		assets []domain.Asset
+		links  []domain.Link
+		had    []domain.AlbumPair
+		scans  map[string][]domain.RemoteEntry
+		ops    []string
+		pairs  []domain.AlbumPair
+	}{
+		{"the directory that the pair of a renamed album leaves goes in the same run to the album of the old title whose file lies there",
+			[]domain.Album{folder, event(first, "u-first"), event(second, "u-second")}, []domain.Asset{a1, a2},
+			[]domain.Link{link(1, 1, e1, first), link(2, 2, e2, second)}, []domain.AlbumPair{stale},
+			map[string][]domain.RemoteEntry{"alpha": {e2, e1}}, []string{moving(newDir)}, []domain.AlbumPair{followed, left}},
+		{"the directory that the pair of a renamed album leaves with its own files makes no album of the old title",
+			[]domain.Album{folder, event(first, "u-first")}, []domain.Asset{a1}, []domain.Link{link(1, 1, e1, first)}, []domain.AlbumPair{stale},
+			map[string][]domain.RemoteEntry{"alpha": {e1}}, []string{moving(newDir)}, []domain.AlbumPair{followed}},
+		{"a pair that follows its album renamed in iCloud follows it again to the title that a later remote reads from a renamed directory, and stays one pair",
+			[]domain.Album{folder, retitled}, []domain.Asset{a1}, []domain.Link{link(1, 1, e1, first), inBeta},
+			[]domain.AlbumPair{stale, pair(first, "beta", newDir, domain.OriginICloud, newKey)},
+			map[string][]domain.RemoteEntry{"alpha": {e1}, "beta": {atLast}}, []string{renaming, moving(lastDir)},
+			[]domain.AlbumPair{pair(first, "alpha", lastDir, domain.OriginICloud, lastKey), pair(first, "beta", lastDir, domain.OriginICloud, lastKey)}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			tmpl, err := template.Parse("{event_path}/{original_name}")
+			if err != nil {
+				t.Fatalf("template.Parse: %v", err)
+			}
+			var snapshot domain.LibrarySnapshot
+			for _, a := range c.albums {
+				if a = listed(a); a.UUID == "u-first" {
+					a.Title = "01/04 Holidays 2"
+				}
+				snapshot.Albums = append(snapshot.Albums, a)
+			}
+			for _, a := range c.assets {
+				a.ID, a.TargetLibrary, a.Memberships = 0, "", nil
+				snapshot.Assets = append(snapshot.Assets, a)
+			}
+			var remotes []domain.RemoteSpec
+			for _, name := range []string{"alpha", "beta"} {
+				if _, ok := c.scans[name]; ok {
+					remotes = append(remotes, domain.RemoteSpec{Name: name, Mode: domain.ModeTwoWay, Capabilities: domain.Capabilities{ContentHash: domain.HashMD5}})
+				}
+			}
+			in := plan.Input{
+				State:    domain.State{Assets: c.assets, Albums: c.albums, Links: c.links, AlbumPairs: c.had},
+				Snapshot: snapshot, Scans: c.scans, Remotes: remotes,
+				Policies: domain.DefaultPolicies(), Template: tmpl, Fields: fieldsByKey(snapshot), Now: now, RunID: "run-2",
+			}
+			got, delta, err := plan.Build(in)
+			if err != nil {
+				t.Fatalf("Build: %v", err)
+			}
+			var ops []string
+			for _, o := range got.Ops {
+				ops = append(ops, fmt.Sprintf("%s %s:%s -> %s:%s %s", o.Kind, o.Root, o.Src, o.DstRoot, o.Dst, o.Rule))
+			}
+			if !slices.Equal(ops, c.ops) {
+				t.Errorf("the first run plans %q; want %q", ops, c.ops)
+			}
+			if len(got.Albums) > 0 {
+				t.Errorf("the first run adds albums %+v; want none", got.Albums)
+			}
+			if !slices.Equal(got.Pairs, c.pairs) {
+				t.Errorf("the first run makes pairs %+v; want %+v", got.Pairs, c.pairs)
+			}
+			again, _, err := plan.Build(after(in, got, delta))
+			if err != nil {
+				t.Fatalf("the next Build: %v", err)
+			}
+			if !reflect.DeepEqual(again, domain.Plan{}) {
+				t.Errorf("the next run plans %+v; want nothing", again)
 			}
 		})
 	}

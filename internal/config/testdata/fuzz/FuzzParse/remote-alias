@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("remotes:\n  - &r {name: Bad, type: x, mode: y, limits: {parallel: 0, max_mbps: -1}}\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n  - *r\n")

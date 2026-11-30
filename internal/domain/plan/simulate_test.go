@@ -599,7 +599,9 @@ func TestSimulate(t *testing.T) {
 // so a new asset that the run leaves without a link is in neither. A last
 // world runs with a limit of one asset too: a run leaves a new asset that
 // the limit cuts off from its first link new, so the runs end where one run
-// without a limit ends.
+// without a limit ends. The subtests after it follow a world over several
+// runs; those named a known limit hold what the plan does now, so that a fix
+// of the limit rewrites them as a change of rule, not as a weaker test.
 func TestSimulateConverges(t *testing.T) {
 	t.Parallel()
 	const (
@@ -642,7 +644,7 @@ func TestSimulateConverges(t *testing.T) {
 		}
 		library = append(library, a)
 	}
-	uuidOf := map[domain.AlbumID]string{cats: "u-cats", holidays: "u-hol", trip: "u-trip", slash: "u-slash"}
+	uuidOf := map[domain.AlbumID]string{cats: "u-cats", holidays: "u-hol", trip: "u-trip", slash: "u-slash", 15: "u-new", 16: "u-twin"}
 	asset := func(id domain.AssetID, name string, size int64, taken time.Time, run string, in ...domain.AlbumID) domain.Asset {
 		a := domain.Asset{
 			ID: id, Key: domain.AssetKey{CloudAssetGUID: fmt.Sprintf("guid-%d", id), UUID: fmt.Sprintf("uuid-%d", id)},
@@ -759,6 +761,33 @@ func TestSimulateConverges(t *testing.T) {
 	noDeletes.Deletes, detached.Status = domain.DeletesNone, domain.StatusDetached
 	gone7, inICloud := a7, photo
 	gone7.InTrash, inICloud.Status = true, domain.StatusQuarantinedICloud
+	alphaDown, bare := spec("alpha", domain.ModeDownloadOnly), domain.RemoteSpec{Name: "alpha", Mode: domain.ModeTwoWay}
+	chosen := conflict("alpha", domain.ConflictStatusOpen)
+	chosen.Resolution = domain.ConflictRemoteWins
+	renamed9, lower := file(personal, holidaysDir+"/IMG_0009.HEIC", 100, "a1", settled), file(personal, holidaysDir+"/img_0001.HEIC", 50, "l1", settled)
+	shot1 := e1
+	shot1.Meta = domain.MediaMeta{Taken: may1, Width: 4032, Height: 3024}
+	n9, n10 := asset(9, "IMG_0001.HEIC", 200, may1.Add(time.Hour), "run-2", holidays), asset(10, "IMG_0001.HEIC", 300, may1.Add(2*time.Hour), "run-2", holidays)
+	noHolidays := snapshot(left7)
+	noHolidays.Albums = slices.DeleteFunc(slices.Clone(library), func(a domain.Album) bool { return a.UUID == "u-hol" })
+	themedLibrary := slices.Clone(library)
+	themedLibrary[2].Title = "Holidays"
+	themed := func(s domain.LibrarySnapshot) domain.LibrarySnapshot {
+		s.Albums = themedLibrary
+		return s
+	}
+	dotted := p
+	dotted.Templates.Cloud = []string{"{YYYY}", "{MM}.{DD} {Description}"}
+	retitledAlbums := append(slices.Clone(albums), inYear(15, "u-new", "05/01 Holidays", may1.Add(-2*time.Hour)))
+	retitledAlbums[2] = inYear(holidays, "u-hol", "Holidays", may1.Add(-2*time.Hour))
+	retitledAlbums[2].Kind = domain.KindThematic
+	newEvent := snapshot(a7, asset(8, "IMG_0009.HEIC", 900, may1, "run-2", 15))
+	newEvent.Albums = append(slices.Clone(themedLibrary),
+		domain.Album{UUID: "u-new", Title: "05/01 Holidays", Start: may1.Add(-2 * time.Hour), ParentUUID: "u-2024", FolderTitles: []string{"2024"}})
+	twinAlbums := append(slices.Clone(slashAlbums), inYear(16, "u-twin", "05/01 A∕B", may1.Add(-2*time.Hour)))
+	twinShot := snapshot(asset(9, "IMG_0009.HEIC", 100, may1, "run-2", 16))
+	twinShot.Albums = append(slices.Clone(slashLibrary),
+		domain.Album{UUID: "u-twin", Title: "05/01 A∕B", Start: may1.Add(-2 * time.Hour), ParentUUID: "u-2024", FolderTitles: []string{"2024"}})
 	fieldsOf := func(s domain.LibrarySnapshot) func(domain.AssetKey) template.Photo {
 		return func(k domain.AssetKey) template.Photo {
 			for _, a := range s.Assets {
@@ -819,6 +848,13 @@ func TestSimulateConverges(t *testing.T) {
 		{"a conflict under ask stays open, and the asset stays as the state has it",
 			state(assets{a7}, pairs{alphaHolidays, alphaTrip}, photo), snapshot(in7Trip), scans{"alpha": {partyFile, holidaysFolder}}, specs{alpha}, "", ask,
 			kinds{domain.OpAlbumCreate}, []domain.Conflict{conflict("alpha", domain.ConflictStatusOpen)}},
+		{"a conflict that the user settled for the cloud under ask adds the asset to the album of the folder of its file, takes it out of the event it was moved to in Photos, and closes",
+			recorded(state(assets{a7}, pairs{alphaHolidays, alphaTrip}, photo), chosen), snapshot(in7Trip), scans{"alpha": {partyFile, holidaysFolder}}, specs{alpha}, "", ask,
+			kinds{domain.OpAlbumCreate, domain.OpAlbumAdd, domain.OpAlbumRemove}, nil},
+		{"under remote_wins a conflict that the state does not keep takes the asset to the event of its file alone",
+			state(assets{a7}, pairs{betaHolidays, pair(trip, "beta", personal, tripDir)}, other), snapshot(in7Trip),
+			scans{"beta": {partyFile, holidaysFolder}}, specs{beta}, "", p,
+			kinds{domain.OpAlbumCreate, domain.OpAlbumAdd, domain.OpAlbumRemove}, nil},
 		{"a file that the user moved to the shared root takes the asset to the shared library in the state, and the file of another remote follows",
 			state(assets{a7}, pairs{alphaHolidays, alphaShared, betaHolidays}, photo, other), snapshot(a7),
 			scans{"alpha": {sharedFile}, "beta": {e1}}, specs{alpha, beta}, "", p, kinds{domain.OpMove}, nil},
@@ -848,6 +884,8 @@ func TestSimulateConverges(t *testing.T) {
 			kinds{domain.OpAlbumCreate, domain.OpImport, domain.OpAlbumAdd, domain.OpAlbumRemove}, nil},
 		{"the first placement takes a new asset into the only event of its day, where two new assets go up",
 			state(nil, pairs{alphaHolidays}), snapshot(n2, n1), nil, specs{alpha}, "", p, kinds{domain.OpPut, domain.OpPut, domain.OpAlbumAdd}, nil},
+		{"download-only: a new asset in no album joins the only event of its day and goes up nowhere",
+			state(nil, pairs{alphaHolidays}), snapshot(left7), nil, specs{alphaDown}, "", p, kinds{domain.OpAlbumAdd}, nil},
 		{"a file that the user brings back from quarantine for an asset gone from the library comes back to iCloud as a new asset under its link",
 			state(assets{a7}, pairs{alphaHolidays}, back), snapshot(), scans{"alpha": {e1}}, specs{alpha}, "", p, kinds{domain.OpImport}, nil},
 		{"a new file that an asset with a detached link matches comes into iCloud as a new asset",
@@ -914,6 +952,9 @@ func TestSimulateConverges(t *testing.T) {
 		{"a new file that matches an asset the state holds without links comes in as a new asset, and the asset stays out of the album of its folder",
 			state(assets{a7}, pairs{alphaHolidays}), snapshot(left7), scans{"alpha": {e1}}, specs{alpha}, "", p,
 			kinds{domain.OpImport}, nil},
+		{"one content new in two remotes comes in once, and the run links the file of each remote to that asset",
+			state(nil, pairs{alphaHolidays, betaHolidays}), snapshot(), scans{"alpha": {e1}, "beta": {e1}}, specs{alpha, beta}, "", p,
+			kinds{domain.OpImport}, nil},
 		{"a file that a stopped run put for an asset of its event before it wrote the link is linked to that asset again",
 			state(assets{a7}, pairs{alphaHolidays}), snapshot(a7), scans{"alpha": {e1}}, specs{alpha}, "", p,
 			nil, nil},
@@ -927,6 +968,18 @@ func TestSimulateConverges(t *testing.T) {
 			domain.State{Albums: slashAlbums}, slashed, nil, specs{alpha}, "", p, kinds{domain.OpPut}, nil},
 		{"the cloud template of the user",
 			state(nil, nil), snapshot(n8), nil, specs{alpha}, "", own, kinds{domain.OpPut, domain.OpPut}, nil},
+		{"an album renamed past the Photos template keeps its files while it is out, and a new asset of another event goes up",
+			state(assets{a7}, pairs{alphaHolidays, alphaTrip}, photo), themed(snapshot(a7, asset(8, "IMG_0002.HEIC", 200, may2, "run-2", trip))),
+			scans{"alpha": {e1}}, specs{alpha}, "", p, kinds{domain.OpPut}, nil},
+		{"a new cloud template keeps the pairs of events",
+			state(assets{a7}, pairs{alphaHolidays}, photo), snapshot(a7, n8), scans{"alpha": {e1}}, specs{alpha}, "", dotted,
+			kinds{domain.OpPut, domain.OpPut}, nil},
+		{"an album renamed past the Photos template keeps its pair, and a new event of its old title goes up beside it into a directory of its own",
+			domain.State{Assets: assets{a7}, Albums: retitledAlbums, AlbumPairs: pairs{alphaHolidays}, Links: []domain.Link{photo}}, newEvent,
+			scans{"alpha": {e1}}, specs{alpha}, "", p, kinds{domain.OpPut}, nil},
+		{"a new asset of an event named as a paired one goes up into the directory of that pair and stays there",
+			domain.State{Albums: twinAlbums, AlbumPairs: pairs{pair(slash, "alpha", personal, "2024/05-01 - A∕B")}}, twinShot, nil, specs{alpha}, "", p,
+			kinds{domain.OpPut}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -1034,6 +1087,160 @@ func TestSimulateConverges(t *testing.T) {
 			copied := slices.ContainsFunc(at.Scans["alpha"], func(e domain.RemoteEntry) bool { return e.Path == holidaysDir+"/IMG_0001 (1).HEIC" })
 			if !trashed || !copied {
 				t.Errorf("with a limit of %d the runs leave\n%+v\n%+v\nwant asset 8 in Recently Deleted and the copy of asset 7 beside the path of its link", limit, at.Snapshot.Assets, at.Scans["alpha"])
+			}
+		}
+	})
+	replay := func(t *testing.T, at plan.Input, from int, only []string, wants []kinds) (plan.Input, domain.Plan) {
+		t.Helper()
+		var first domain.Plan
+		for i, want := range wants {
+			run := from + i
+			at.OnlyRemote, at.Now, at.RunID, at.Fields = only[i], now.Add(time.Duration(run)*time.Hour), fmt.Sprintf("run-%d", run+2), fieldsOf(at.Snapshot)
+			got, delta, err := plan.Build(at)
+			var did kinds
+			for _, o := range got.Ops {
+				did = append(did, o.Kind)
+			}
+			if err != nil || !reflect.DeepEqual(did, want) {
+				t.Fatalf("run %d: Build = %+v, %v; want the operations %v", run+1, got, err, want)
+			}
+			if i == 0 {
+				first = got
+			}
+			at.State, at.Snapshot, at.Scans = plan.Simulate(at, got, delta)
+		}
+		return at, first
+	}
+	for _, c := range []struct {
+		name  string
+		only  []string
+		wants []kinds
+	}{
+		{"one content new in two remotes comes in once, so the asset that the user then takes out of its album stays out after a run of one remote and a full run",
+			[]string{"alpha", "", ""}, []kinds{{domain.OpQuarantine}, {domain.OpQuarantine}, nil}},
+		{"one content new in two remotes comes in once, so the asset that the user then takes out of its album stays out after a full run",
+			[]string{"", ""}, []kinds{{domain.OpQuarantine, domain.OpQuarantine}, nil}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			at, first := replay(t, traced(t, state(nil, pairs{alphaHolidays, betaHolidays}), snapshot(), scans{"alpha": {e1}, "beta": {e1}}, specs{alpha, beta}, p),
+				0, []string{""}, []kinds{{domain.OpImport}})
+			at.Snapshot.Assets = slices.Clone(at.Snapshot.Assets)
+			for i := range at.Snapshot.Assets {
+				at.Snapshot.Assets[i].AlbumUUIDs = nil
+			}
+			at, _ = replay(t, at, 1, c.only, c.wants)
+			if slices.ContainsFunc(first.Notices, func(n domain.Notice) bool { return n.Code == "plan.waiting_import" }) {
+				t.Errorf("the first plan %+v leaves a file waiting for an import; want the file of beta linked to the asset that the import makes", first)
+			}
+			if len(at.Snapshot.Assets) != 1 || len(at.Snapshot.Assets[0].AlbumUUIDs) > 0 || len(at.Snapshot.Assets[0].Resources) != 1 {
+				t.Errorf("the runs leave the assets %+v; want one asset of one resource in no album", at.Snapshot.Assets)
+			}
+		})
+	}
+	t.Run("one content new in two remotes under the folders of two albums comes in once, and the next run links the other file to that asset in the album of its folder and copies each file to the folder of the other album", func(t *testing.T) {
+		t.Parallel()
+		at := traced(t, state(nil, pairs{alphaHolidays, pair(trip, "beta", personal, tripDir)}), snapshot(), scans{"alpha": {e1}, "beta": {tripFile}}, specs{alpha, beta}, p)
+		replay(t, at, 0, []string{"", "", ""}, []kinds{{domain.OpImport}, {domain.OpCopy, domain.OpCopy, domain.OpAlbumAdd}, nil})
+	})
+	t.Run("a RAW file that the user replaced in a folder renamed in the cloud stays linked beside its photo, and its new content replaces the asset", func(t *testing.T) {
+		t.Parallel()
+		withRAW := func(a domain.Asset) domain.Asset {
+			a.Resources = append(slices.Clone(a.Resources), domain.Resource{Role: domain.ResourceRAWPair, Filename: "IMG_0001.DNG", Size: 40})
+			return a
+		}
+		raw := link(2, "alpha", file(personal, holidaysDir+"/IMG_0001.DNG", 40, "r1", settled), domain.RoleRAWPair)
+		newRAW := file(personal, vacationDir+"/IMG_0001.DNG", 45, "r2", settled)
+		at, first := replay(t, traced(t, state(assets{withRAW(a7)}, pairs{alphaHolidays}, photo, raw), snapshot(withRAW(a7)), scans{"alpha": {newRAW, vacationFile}}, specs{alpha}, p),
+			0, []string{"", ""}, []kinds{{domain.OpAlbumRename, domain.OpImport, domain.OpAlbumAdd, domain.OpAssetDelete}, nil})
+		if slices.ContainsFunc(first.Notices, func(n domain.Notice) bool { return n.Code == "plan.path_taken" }) ||
+			!slices.ContainsFunc(at.State.Links, func(l domain.Link) bool {
+				return l.Role == domain.RoleRAWPair && l.Status == domain.StatusActive && l.Path == newRAW.Path && l.MD5 == newRAW.MD5
+			}) ||
+			slices.ContainsFunc(at.State.Links, func(l domain.Link) bool { return l.Path == raw.Path && l.Status == domain.StatusActive }) {
+			t.Errorf("the first plan %+v leaves the links\n%+v\nwant no taken path and the RAW file linked where it lies, with its new content", first, at.State.Links)
+		}
+	})
+	t.Run("a deletion reaches on the next run a file that matching linked on the run that made the deletion", func(t *testing.T) {
+		t.Parallel()
+		for _, c := range []struct {
+			p    domain.Policies
+			kind domain.OpKind
+		}{{p, domain.OpQuarantine}, {propagate, domain.OpDelete}} {
+			at := traced(t, state(assets{a7}, pairs{alphaHolidays, betaHolidays}, photo), snapshot(a7), scans{"beta": {shot1}}, specs{alpha, beta}, c.p)
+			replay(t, at, 0, []string{"", "", ""}, []kinds{{domain.OpAssetDelete}, {c.kind}, nil})
+		}
+	})
+	t.Run("one content new in two folders comes in once, and the next run links the other file to that asset in the album of its folder", func(t *testing.T) {
+		t.Parallel()
+		at := traced(t, state(nil, pairs{alphaHolidays, alphaTrip}), snapshot(), scans{"alpha": {e1, tripFile}}, specs{alpha}, p)
+		replay(t, at, 0, []string{"", "", ""}, []kinds{{domain.OpImport}, {domain.OpAlbumAdd}, nil})
+	})
+	t.Run("an album missing from one snapshot takes the file of its asset to quarantine, and the asset goes up again once the album is back: a known limit", func(t *testing.T) {
+		t.Parallel()
+		at, _ := replay(t, traced(t, state(assets{a7}, pairs{alphaHolidays}, photo), noHolidays, scans{"alpha": {e1}}, specs{alpha}, p), 0, []string{""}, []kinds{{domain.OpQuarantine}})
+		at.Snapshot = snapshot(a7)
+		replay(t, at, 1, []string{"", ""}, []kinds{{domain.OpPut}, nil})
+	})
+	t.Run("an album renamed past the Photos template and back keeps its files meanwhile, and a new asset that joined it goes up to the directory of its pair", func(t *testing.T) {
+		t.Parallel()
+		at, _ := replay(t, traced(t, state(assets{a7}, pairs{alphaHolidays}, photo), themed(snapshot(a7, n8)), scans{"alpha": {e1}}, specs{alpha}, p), 0, []string{""}, []kinds{nil})
+		at.Snapshot.Albums = slices.Clone(library)
+		replay(t, at, 1, []string{"", ""}, []kinds{{domain.OpPut, domain.OpPut}, nil})
+	})
+	t.Run("a stop after the records of a run leaves the file of an album renamed in iCloud in the folder of its old title, where a new file makes an album of that title: a known limit", func(t *testing.T) {
+		t.Parallel()
+		at := traced(t, state(assets{a7}, pairs{alphaHolidays}, photo), inVacation(snapshot(a7)), scans{"alpha": {e1}}, specs{alpha}, p)
+		at.Now, at.RunID, at.Fields = now, "run-2", fieldsOf(at.Snapshot)
+		first, delta, err := plan.Build(at)
+		if err != nil || len(first.Pairs) != 1 || len(first.Ops) != 1 || first.Ops[0].Kind != domain.OpMove {
+			t.Fatalf("Build = %+v, %v; want the pair of the album moved and the move of its file", first, err)
+		}
+		records := first
+		records.Ops = nil
+		at.State, at.Snapshot, at.Scans = plan.Simulate(at, records, delta)
+		at, _ = replay(t, at, 1, []string{""}, []kinds{nil})
+		at.Scans["alpha"] = append(at.Scans["alpha"], stray4)
+		replay(t, at, 2, []string{""}, []kinds{{domain.OpAlbumCreate, domain.OpImport}})
+	})
+	t.Run("a Live Photo video whose photo the user renamed in a remote without hashes goes to quarantine while the asset stays, and keeps a link that the next run clears with a record alone: a known limit", func(t *testing.T) {
+		t.Parallel()
+		at := traced(t, state(assets{withVideo(a7)}, pairs{alphaHolidays}, photo, video), snapshot(withVideo(left7)), scans{"alpha": {ev, renamed9}}, specs{bare}, p)
+		at, _ = replay(t, at, 0, []string{""}, []kinds{{domain.OpQuarantine, domain.OpImport}})
+		_, second := replay(t, at, 1, []string{"", ""}, []kinds{nil, nil})
+		if len(second.Links) != 1 || second.Links[0].Role != live || second.Links[0].Status != "" {
+			t.Errorf("the second plan records %+v; want the link of the video cleared", second.Links)
+		}
+	})
+	t.Run("runs with a limit of one asset put two new assets of one name at the paths of one run without it, which asset takes which being a known limit", func(t *testing.T) {
+		t.Parallel()
+		var paths [2][]string
+		for i, limit := range []int{0, 1} {
+			at := traced(t, state(assets{a7}, pairs{alphaHolidays}, photo), snapshot(a7, n9, n10), scans{"alpha": {e1}}, specs{alpha}, p)
+			for run := range 3 {
+				at.Now, at.RunID, at.Fields = now.Add(time.Duration(run)*time.Hour), fmt.Sprintf("run-%d", run+2), fieldsOf(at.Snapshot)
+				next, delta, err := plan.Build(at)
+				if err != nil {
+					t.Fatalf("Build of %s with a limit of %d: %v", at.RunID, limit, err)
+				}
+				at.State, at.Snapshot, at.Scans = plan.Simulate(at, plan.Limit(next, limit), delta)
+			}
+			for _, e := range at.Scans["alpha"] {
+				paths[i] = append(paths[i], e.Path)
+			}
+		}
+		if !slices.Equal(paths[0], paths[1]) {
+			t.Errorf("runs with a limit of one asset leave %q; want %q", paths[1], paths[0])
+		}
+	})
+	t.Run("a file that a double holds back stays where it is on every run, each with the notice of the doubles: a known limit until the user renames one", func(t *testing.T) {
+		t.Parallel()
+		at := traced(t, state(assets{a7}, pairs{alphaHolidays, alphaTrip}, photo), snapshot(in7Trip), scans{"alpha": {e1, lower}}, specs{alpha}, p)
+		for run, want := range []kinds{{domain.OpImport}, nil, nil} {
+			var got domain.Plan
+			at, got = replay(t, at, run, []string{""}, []kinds{want})
+			if !slices.ContainsFunc(got.Notices, func(n domain.Notice) bool { return n.Code == "plan.doubles" }) {
+				t.Fatalf("run %d plans %+v; want the notice of the doubles", run+1, got)
 			}
 		}
 	})

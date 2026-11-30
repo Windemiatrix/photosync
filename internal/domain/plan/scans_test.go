@@ -25,6 +25,7 @@ func TestReadScans(t *testing.T) {
 		original, liveVideo        = domain.RoleOriginal, domain.RoleLiveVideo
 		exact, sameShot, component = domain.LevelExact, domain.LevelSameShot, domain.LevelPairComponent
 		folder, event              = domain.KindFolder, domain.KindEvent
+		thematic                   = domain.KindThematic
 		byRemote                   = domain.OriginRemote
 		pairRule                   = "R-LINK-03"
 
@@ -214,6 +215,8 @@ func TestReadScans(t *testing.T) {
 		pair(holidays, "alpha", personal, movedDir, domain.OriginICloud), pair(holidays, "beta", personal, holidaysDir, domain.OriginICloud),
 		pair(holidays, "alpha", shared, holidaysDir, domain.OriginICloud),
 	}}
+	movedApart, e1Shared := movedAway, file(shared, holidaysDir+"/IMG_0001.HEIC", 100, "a1", settled)
+	movedApart.AlbumPairs = movedAway.AlbumPairs[:2]
 	v1 := file(personal, vacationDir+"/IMG_0001.HEIC", 100, "a1", settled)
 	named := func(x domain.AlbumPair) domain.AlbumPair {
 		x.NamedAfter = `["2024"] "05/01 Holidays"`
@@ -221,6 +224,8 @@ func TestReadScans(t *testing.T) {
 	}
 	renamedAway := domain.State{Albums: stateAlbums, Links: []domain.Link{link(1, 7, "alpha", e1, original, holidays), link(6, 7, "beta", e1, original, holidays)},
 		AlbumPairs: []domain.AlbumPair{named(pair(holidays, "alpha", personal, holidaysDir, domain.OriginICloud)), named(pair(holidays, "beta", personal, holidaysDir, domain.OriginICloud))}}
+	vacationLib := slices.Clone(lib)
+	vacationLib[1] = album(holidays, event, "05/01 Vacation")
 	retitled := scanned(nil, nil, nil, nil)
 	retitled.Renamed = []domain.Album{album(holidays, event, "05/01 Vacation")}
 	later, party25 := file(personal, "2025/05-01 - Holidays/IMG_0001.HEIC", 100, "a1", settled), file(personal, "2025/05-04 - Party/IMG_0004.HEIC", 400, "d4", settled)
@@ -252,12 +257,24 @@ func TestReadScans(t *testing.T) {
 	ownSettled := file(personal, ".photosync/quarantine/2026-08-14/IMG_0055.HEIC", 550, "r5", settled)
 	rawDir := holidaysDir + "/raw"
 	petsEdit := file(personal, "Albums/Pets/IMG_0001_edited.HEIC", 100, "a1", settled)
+	themedLib := slices.Clone(lib)
+	themedLib[1] = album(holidays, thematic, "Holidays")
+	binnedLib := slices.Clone(themedLib)
+	binnedLib[1].InTrash = true
+	tripsDir := "Trips/2024-05-02"
+	inTrips, newInTrips := file(personal, tripsDir+"/IMG_0002.HEIC", 200, "b2", settled), file(personal, tripsDir+"/IMG_0020.HEIC", 2000, "u0", settled)
+	tripsPaired := domain.State{Albums: stateAlbums, Links: []domain.Link{link(1, 8, "alpha", inTrips, original, trip)},
+		AlbumPairs: []domain.AlbumPair{pair(trip, "alpha", personal, tripsDir, domain.OriginICloud)}}
+	alphaPaired := domain.State{Albums: stateAlbums,
+		Links:      []domain.Link{link(1, 7, "alpha", e1, original, holidays), link(5, 7, "alpha", e1Shared, original, holidays)},
+		AlbumPairs: []domain.AlbumPair{pair(holidays, "alpha", personal, holidaysDir, domain.OriginICloud)}}
 
 	same := func(x, y result) bool {
 		sameScan := func(a, b plan.RemoteScan) bool {
 			return slices.Equal(a.Linked, b.Linked) && maps.EqualFunc(a.Join, b.Join, slices.Equal[[]domain.AlbumChange]) &&
 				reflect.DeepEqual(a.NewFiles, b.NewFiles) && slices.Equal(a.Edited, b.Edited) && maps.Equal(a.Settling, b.Settling) &&
-				fmt.Sprintf("%+v", a.Renamed) == fmt.Sprintf("%+v", b.Renamed) && fmt.Sprintf("%+v", a.Refiled) == fmt.Sprintf("%+v", b.Refiled)
+				fmt.Sprintf("%+v", a.Renamed) == fmt.Sprintf("%+v", b.Renamed) && fmt.Sprintf("%+v", a.Refiled) == fmt.Sprintf("%+v", b.Refiled) &&
+				slices.Equal(a.Moved, b.Moved)
 		}
 		sameNotice := func(a, b domain.Notice) bool { return a.Code == b.Code && slices.Equal(a.Params, b.Params) }
 		return maps.Equal(x.files, y.files) && maps.EqualFunc(x.read, y.read, sameScan) &&
@@ -300,6 +317,9 @@ func TestReadScans(t *testing.T) {
 			}
 			for _, a := range s.Refiled {
 				out = append(out, fmt.Sprintf("%s refiled %+v", name, a))
+			}
+			for _, x := range s.Moved {
+				out = append(out, fmt.Sprintf("%s moved %+v", name, x))
 			}
 		}
 		for _, a := range x.added {
@@ -364,6 +384,9 @@ func TestReadScans(t *testing.T) {
 			delta(frozen, trashed, hidden, a7), scans{"alpha": {e34, e32, e32d, e31, e30, zoo}}, specs{alpha}, skip,
 			result{found{1: zoo, 30: e30, 31: e31, 32: e32d, 33: e32, 34: e34}, reads{"alpha": scanned(nil, nil, nil, nil)},
 				[]domain.Album{album(next, event, "05/10 Zoo")}, []domain.AlbumPair{pair(next, "alpha", personal, zooDir, byRemote)}, nil}},
+		{"a linked file that the user moved to the other root at the same path, where the pair of its album moved away, makes a pair of that album in the other root",
+			movedApart, delta(a7), scans{"alpha": {e1Shared}}, specs{alpha}, p,
+			result{found{1: e1Shared}, reads{"alpha": scanned(nil, nil, nil, nil)}, nil, []domain.AlbumPair{pair(holidays, "alpha", shared, holidaysDir, byRemote)}, nil}},
 		{"a Live video linked beside its photo does not count among the files of an album",
 			state(link(4, 14, "alpha", q14, original, 0), link(3, 13, "alpha", q13, original, 0),
 				link(2, 8, "alpha", e2v, liveVideo, 0), link(1, 8, "alpha", e2, original, 0)),
@@ -416,6 +439,9 @@ func TestReadScans(t *testing.T) {
 			movedTwo, delta(a7, a8), scans{"alpha": {later, yearDir}, "beta": {trip25}}, specs{beta, alpha}, p,
 			result{found{1: later, 7: trip25}, reads{"alpha": filedHolidays, "beta": filedTrip}, []domain.Album{album(next, folder, "2025")},
 				[]domain.AlbumPair{pair(holidays, "alpha", personal, "2025/05-01 - Holidays", domain.OriginICloud), pair(trip, "beta", personal, "2025/05-02 - Trip", domain.OriginICloud)}, nil}},
+		{"a directory that the user renamed takes the pair of an album renamed in iCloud along once, keeping its new name, and the old place of the pair moves nowhere",
+			renamedAway, domain.SnapshotDelta{Assets: []domain.Asset{a7}, Albums: vacationLib}, scans{"alpha": {zoo}}, specs{alpha}, p,
+			result{found{1: zoo}, reads{"alpha": scanned(nil, nil, nil, nil)}, nil, []domain.AlbumPair{pair(holidays, "alpha", personal, zooDir, domain.OriginICloud)}, nil}},
 		{"a new photo waits whole while its Live Photo video is still being written, unlike a file of another name, directory or root",
 			shotHeld, delta(), scans{"alpha": {s4, t4, h5, h4, y4v}}, specs{alpha}, p,
 			result{nil, reads{"alpha": scanned(nil, nil, news{imported(h5, holidays), imported(t4, trip), imported(s4, holidays)}, nil)}, nil, nil,
@@ -449,6 +475,21 @@ func TestReadScans(t *testing.T) {
 		{"a linked file named as an edit outside the templates keeps its asset as the state has it, and its file is not read", // covers: R-LAYOUT-03
 			state(link(1, 7, "alpha", petsEdit, original, 0)), delta(a7), scans{"alpha": {petsEdit}}, specs{alpha}, p,
 			result{nil, reads{"alpha": scanned(nil, nil, nil, nil, 7)}, nil, nil, []domain.Notice{skipped("alpha", "Albums/Pets")}}},
+		{"an album renamed past the Photos template pauses the directory of its pair", // covers: R-LAYOUT-03
+			stateTwo, domain.SnapshotDelta{Assets: []domain.Asset{a7}, Albums: themedLib}, scans{"alpha": {e3, e1}, "beta": {e3, e1}}, specs{beta, alpha}, p,
+			result{nil, reads{"alpha": scanned(nil, nil, nil, nil, 7), "beta": scanned(nil, nil, nil, nil, 7)}, nil, nil,
+				[]domain.Notice{skipped("alpha", holidaysDir), skipped("beta", holidaysDir)}}},
+		{"a pair directory that the cloud template no longer reads stays its event's", // covers: R-LAYOUT-03
+			tripsPaired, delta(a8), scans{"alpha": {newInTrips, inTrips}}, specs{alpha}, p,
+			result{found{1: inTrips}, reads{"alpha": scanned(nil, nil, news{imported(newInTrips, trip)}, nil)}, nil, nil, nil}},
+		{"a thematic album in Recently Deleted pauses nothing",
+			stateTwo, domain.SnapshotDelta{Assets: []domain.Asset{a7}, Albums: binnedLib}, scans{"alpha": {e1}, "beta": {e1}}, specs{beta, alpha}, p,
+			result{found{1: e1, 6: e1}, reads{"alpha": scanned(nil, nil, nil, nil), "beta": scanned(nil, nil, nil, nil)}, nil, nil, nil}},
+		{"a pair pauses its directory only in its own remote and root",
+			alphaPaired, domain.SnapshotDelta{Assets: []domain.Asset{a7}, Albums: themedLib}, scans{"alpha": {e1Shared, e1}, "beta": {h5}}, specs{beta, alpha}, p,
+			result{found{5: e1Shared}, reads{"alpha": scanned(nil, nil, nil, nil, 7), "beta": scanned(nil, nil, news{imported(h5, next)}, nil)},
+				[]domain.Album{album(next, event, "05/01 Holidays")}, []domain.AlbumPair{pair(next, "beta", personal, holidaysDir, byRemote)},
+				[]domain.Notice{skipped("alpha", holidaysDir)}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
