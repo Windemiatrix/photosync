@@ -192,4 +192,50 @@ var ru = map[string]string{
 	"ui.progress.bytes":           "%[1]s из %[2]s",
 	"ui.progress.speed":           "%[1]s/с",
 	"ui.progress.eta":             "осталось ~%[1]s",
+
+	"help.root.short": "синхронизация «Фото» на Mac с Яндекс Диском",
+	"help.root.long":  "photosync синхронизирует медиатеку «Фото» на Mac с Яндекс Диском:\nснимки хранятся в облаке в папках по годам и датам.",
+	"help.root.usage": "photosync <команда> [флаги]",
+
+	"help.version.short": "показать версию и параметры сборки",
+	"help.version.long":  "Печатает одной строкой версию photosync, коммит, версию Go, систему\nи архитектуру. Приложите эту строку к сообщению об ошибке.",
+	"help.version.usage": "photosync version [флаги]",
+
+	"help.help.short": "показать справку о команде",
+	"help.help.long":  "Показывает справку о команде, например: photosync help version",
+	"help.help.usage": "photosync help [команда]",
+
+	"help.usage":        "Использование:",
+	"help.commands":     "Команды:",
+	"help.flags":        "Флаги:",
+	"help.global_flags": "Флаги для всех команд:",
+	"help.more":         "Справка о команде: photosync help <команда>",
+
+	"flag.help":     "показать справку",
+	"flag.version":  "показать версию (то же, что photosync version)",
+	"flag.lang":     "язык справки и сообщений (иначе PHOTOSYNC_LANG, затем ru)",
+	"flag.no_color": "не раскрашивать вывод (так же действует NO_COLOR)",
+
+	"err.cli.unknown_command":     "в этой версии нет команды «%[1]s»",
+	"err.cli.unknown_command.fix": "сверьте «%[1]s» со списком команд: photosync --help",
+
+	"err.cli.unknown_command_typo":     "в этой версии нет команды «%[1]s»",
+	"err.cli.unknown_command_typo.fix": "вероятно, вы имели в виду photosync %[2]s",
+
+	"err.cli.extra_args":     "лишний аргумент «%[2]s»: команда %[1]s не принимает аргументов",
+	"err.cli.extra_args.fix": "уберите его; справка: photosync help %[1]s",
+
+	"err.cli.flag":     "флаг не распознан или его значение не подходит",
+	"err.cli.flag.fix": "сверьте флаги со справкой: %[1]s --help",
+
+	"err.cli.lang_invalid":     "язык «%[1]s» в %[2]s неизвестен",
+	"err.cli.lang_invalid.fix": "укажите в %[2]s «ru» или «en»",
+
+	"err.unexpected":     "не удалось завершить команду",
+	"err.unexpected.fix": "повторите команду; если ошибка не уйдёт — сообщите об ошибке на github.com/Windemiatrix/photosync/issues и приложите вывод photosync version и строку «Подробности»",
+
+	"ui.msg.error":   "Ошибка:",
+	"ui.msg.fix":     "Что делать:",
+	"ui.msg.details": "Подробности:",
+	"ui.msg.line":    "%[1]s %[2]s.",
 }

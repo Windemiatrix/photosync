@@ -12,7 +12,7 @@ For people who keep their photos in Photos on a Mac (iCloud Photos included) and
 
 ## Status
 
-**Work in progress, not usable yet.** There is no sync, and the tool does not touch your photos. `v0.x` releases come out automatically after every merge, but they hold only a skeleton: one command works, `photosync version`. Everything below describes the intended behavior.
+**Work in progress, not usable yet.** There is no sync, and the tool does not touch your photos. `v0.x` releases come out automatically after every merge, but they hold only a skeleton: help (`photosync --help`) and the `photosync version` command. Attach the line it prints to any error report. Everything below describes the intended behavior.
 
 Already in place:
 - research into the behavior of macOS, Photos and Yandex Disk, on which the design is built;
@@ -34,7 +34,7 @@ Questions and ideas go to [Discussions](https://github.com/Windemiatrix/photosyn
 - **Originals are synchronized**, Live Photos and RAW pairs included.
 - **Disk access and privacy.** The tool never sees your Yandex password: you sign in with a code at https://ya.ru/device. The app gets permission to read and write files on your Disk (`cloud_api:disk.read`, `cloud_api:disk.write`). Network access goes only to the Yandex Disk API, its file-transfer hosts and Yandex sign-in: no telemetry, update checks or crash reports. The token is a `0600` file in `~/.config/photosync/tokens/`; programs running under your account can read it. Revoke access with `photosync remote logout <name>` or in Yandex ID settings.
 - **Open source (MIT).** Test data is anonymized and checked by a leak scanner; tests that modify Photos run only under a separate macOS test account.
-- A repeated run with no changes does nothing; one Mac per cloud; the interface is in Russian and English.
+- A repeated run with no changes does nothing; one Mac per cloud; the interface is in Russian and English: choose the language with the `--lang en` flag or the `PHOTOSYNC_LANG=en` variable; Russian is the default.
 
 Details: [Data-loss protection](docs/architecture.en.md#5-protection-against-data-loss).
 
@@ -51,7 +51,7 @@ Only items from event albums reach the Disk: albums of the form "MM/DD Title" in
 
 ## What it will look like
 
-The commands do not exist yet; this is the plan:
+These commands do not exist yet; this is the plan:
 
 ```text
 photosync init           # setup: the Disk folder, Yandex sign-in by code, what to do with deletions

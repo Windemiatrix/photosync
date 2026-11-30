@@ -6,11 +6,14 @@
 package main
 
 import (
-	"fmt"
 	"io"
 	"os"
 	"runtime"
 	"runtime/debug"
+
+	"golang.org/x/term"
+
+	"github.com/Windemiatrix/photosync/internal/i18n"
 )
 
 // version and commit are set at link time:
@@ -21,33 +24,45 @@ var (
 	commit  string
 )
 
-const usage = "usage: photosync version\n"
+type env struct {
+	args            []string
+	getenv          func(string) string
+	stdout, stderr  io.Writer
+	stderrTTY       bool
+	version, commit string
+	info            *debug.BuildInfo
+}
 
 func main() {
 	info, _ := debug.ReadBuildInfo()
-	ver, rev := resolve(version, commit, info)
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, ver, rev, info))
+	os.Exit(run(env{
+		args:      os.Args[1:],
+		getenv:    os.Getenv,
+		stdout:    os.Stdout,
+		stderr:    os.Stderr,
+		stderrTTY: term.IsTerminal(int(os.Stderr.Fd())),
+		version:   version,
+		commit:    commit,
+		info:      info,
+	}))
 }
 
-func run(args []string, stdout, stderr io.Writer, ver, rev string, info *debug.BuildInfo) int {
-	if len(args) == 0 {
-		_, _ = io.WriteString(stderr, usage) // nothing more to do if stderr is broken
-		return 2
+func run(e env) int {
+	flags := previewFlags(e.args)
+	noColor, _ := flags.GetBool("no-color")
+	color := e.stderrTTY && !noColor && e.getenv("NO_COLOR") == "" && e.getenv("TERM") != "dumb"
+	lang, err := language(flags, e.getenv)
+	if err != nil {
+		// The language is unknown, so the user may read either of the two.
+		printError(e.stderr, i18n.New("ru"), color, err)
+		printError(e.stderr, i18n.New("en"), color, err)
+		return exitCode(err)
 	}
-	switch args[0] {
-	case "version":
-		if len(args) != 1 {
-			_, _ = io.WriteString(stderr, usage) // nothing more to do if stderr is broken
-			return 2
-		}
-		if _, err := fmt.Fprintln(stdout, versionLine(ver, rev, info)); err != nil {
-			return 1
-		}
-		return 0
-	default:
-		_, _ = fmt.Fprintf(stderr, "photosync: unknown command %q\n%s", args[0], usage) // nothing more to do if stderr is broken
-		return 2
+	c := i18n.New(lang)
+	if err = newRoot(c, e).Execute(); err != nil {
+		printError(e.stderr, c, color, err)
 	}
+	return exitCode(err)
 }
 
 func versionLine(ver, rev string, info *debug.BuildInfo) string {

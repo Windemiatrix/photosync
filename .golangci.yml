@@ -87,6 +87,15 @@ linters:
           deny:
             - {pkg: database/sql, desc: "only internal/state opens a database; the photo library is read through go-libs/osxphotos"}
             - {pkg: modernc.org/sqlite, desc: "only internal/state opens a database; the photo library is read through go-libs/osxphotos"}
+        cli:
+          list-mode: lax
+          files:
+            - "$all"
+            - "!**/cmd/photosync/**"
+          deny:
+            - {pkg: github.com/spf13/cobra, desc: "only cmd/photosync reads the command line"}
+            - {pkg: github.com/spf13/pflag, desc: "only cmd/photosync reads the command line"}
+            - {pkg: golang.org/x/term, desc: "only cmd/photosync asks whether a stream is a terminal; the others get the answer"}
         outer:
           list-mode: lax
           files:

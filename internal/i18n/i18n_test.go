@@ -373,16 +373,18 @@ func TestVerbs(t *testing.T) {
 		if !slices.Equal(inRU, inEN) {
 			t.Errorf("key %q takes %v in ru and %v in en", key, inRU, inEN)
 		}
+		if strings.HasPrefix(key, "err.config.") || strings.HasPrefix(key, "err.cli.") || strings.HasPrefix(key, "err.unexpected") {
+			for lang, msg := range map[string]string{"ru": text, "en": en[enKey(key)]} {
+				if strings.Contains(msg, "`") {
+					t.Errorf("%s %q: %q has a backquote", lang, key, msg)
+				}
+				if strings.HasSuffix(msg, ".") {
+					t.Errorf("%s %q: %q ends with a period", lang, key, msg)
+				}
+			}
+		}
 		if !strings.HasPrefix(key, "err.config.") {
 			continue
-		}
-		for lang, msg := range map[string]string{"ru": text, "en": en[enKey(key)]} {
-			if strings.Contains(msg, "`") {
-				t.Errorf("%s %q: %q has a backquote", lang, key, msg)
-			}
-			if strings.HasSuffix(msg, ".") {
-				t.Errorf("%s %q: %q ends with a period", lang, key, msg)
-			}
 		}
 		want := []string(nil)
 		if key == "err.config.too_large" {
