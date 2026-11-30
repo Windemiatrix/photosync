@@ -5,6 +5,7 @@ import (
 	"errors"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -82,14 +83,102 @@ func TestResolve(t *testing.T) {
 	}
 }
 
+const marker = "not-a-secret-v3r"
+
+var goPart = runtime.Version() + ", " + runtime.GOOS + "/" + runtime.GOARCH
+
+func buildInfo(settings ...debug.BuildSetting) *debug.BuildInfo {
+	return &debug.BuildInfo{Settings: settings}
+}
+
+func TestVersionLine(t *testing.T) {
+	t.Parallel()
+
+	buildTime := debug.BuildSetting{Key: "vcs.time", Value: "2024-05-01T10:00:00Z"}
+	cgo := debug.BuildSetting{Key: "CGO_ENABLED", Value: "1"}
+
+	tests := []struct {
+		name string
+		info *debug.BuildInfo
+		want string
+	}{
+		{
+			name: "full build info",
+			info: buildInfo(buildTime, cgo),
+			want: "photosync v1.2.3 (commit abc123, 2024-05-01T10:00:00Z, " + goPart + ", CGO_ENABLED=1)",
+		},
+		{
+			name: "cgo disabled",
+			info: buildInfo(buildTime, debug.BuildSetting{Key: "CGO_ENABLED", Value: "0"}),
+			want: "photosync v1.2.3 (commit abc123, 2024-05-01T10:00:00Z, " + goPart + ", CGO_ENABLED=0)",
+		},
+		{
+			name: "no vcs time",
+			info: buildInfo(cgo),
+			want: "photosync v1.2.3 (commit abc123, " + goPart + ", CGO_ENABLED=1)",
+		},
+		{
+			name: "no CGO_ENABLED",
+			info: buildInfo(buildTime),
+			want: "photosync v1.2.3 (commit abc123, 2024-05-01T10:00:00Z, " + goPart + ")",
+		},
+		{
+			name: "build info unavailable",
+			want: "photosync v1.2.3 (commit abc123, " + goPart + ")",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := versionLine("v1.2.3", "abc123", tt.info); got != tt.want {
+				t.Errorf("versionLine() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestVersionWhitelist(t *testing.T) {
+	t.Parallel()
+
+	info := &debug.BuildInfo{
+		Path: marker,
+		Main: debug.Module{Path: marker, Version: "v1.0.0", Sum: marker},
+		Deps: []*debug.Module{{Path: marker, Version: marker, Sum: marker}},
+		Settings: []debug.BuildSetting{
+			{Key: "vcs.revision", Value: "abc123"},
+			{Key: "vcs.time", Value: "2024-05-01T10:00:00Z"},
+			{Key: "vcs.modified", Value: "false"},
+			{Key: "CGO_ENABLED", Value: "1"},
+			{Key: "-ldflags", Value: "-X main.yandexClientSecret=" + marker},
+			{Key: "-tags", Value: marker},
+			{Key: "-gcflags", Value: marker},
+			{Key: "-asmflags", Value: marker},
+			{Key: "CGO_CFLAGS", Value: marker},
+			{Key: "CGO_LDFLAGS", Value: marker},
+			{Key: "DefaultGODEBUG", Value: marker},
+			{Key: "vcs", Value: marker},
+		},
+	}
+	want := "photosync v1.0.0 (commit abc123, 2024-05-01T10:00:00Z, " + goPart + ", CGO_ENABLED=1)"
+	// Both orders: a leak that the first or the last match wins must show.
+	for range 2 {
+		ver, rev := resolve("", "", info)
+		if got := versionLine(ver, rev, info); got != want {
+			t.Errorf("version line = %q, want %q", got, want)
+		}
+		slices.Reverse(info.Settings)
+	}
+}
+
 func TestVersionCommand(t *testing.T) {
 	t.Parallel()
 
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"version"}, &stdout, &stderr, "v1.2.3", "abc123"); code != 0 {
+	info := buildInfo(debug.BuildSetting{Key: "CGO_ENABLED", Value: "1"})
+	if code := run([]string{"version"}, &stdout, &stderr, "v1.2.3", "abc123", info); code != 0 {
 		t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr.String())
 	}
-	want := "photosync v1.2.3 (commit abc123, " + runtime.Version() + ")\n"
+	want := "photosync v1.2.3 (commit abc123, " + goPart + ", CGO_ENABLED=1)\n"
 	if got := stdout.String(); got != want {
 		t.Errorf("stdout = %q, want %q", got, want)
 	}
@@ -114,7 +203,7 @@ func TestUsageErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var stdout, stderr bytes.Buffer
-			code := run(tt.args, &stdout, &stderr, "devel", "unknown")
+			code := run(tt.args, &stdout, &stderr, "devel", "unknown", nil)
 			if code != 2 {
 				t.Errorf("exit code = %d, want 2", code)
 			}
@@ -136,7 +225,7 @@ func TestVersionWriteFailure(t *testing.T) {
 	t.Parallel()
 
 	var stderr bytes.Buffer
-	if code := run([]string{"version"}, failingWriter{}, &stderr, "devel", "unknown"); code != 1 {
+	if code := run([]string{"version"}, failingWriter{}, &stderr, "devel", "unknown", nil); code != 1 {
 		t.Errorf("exit code = %d, want 1", code)
 	}
 }

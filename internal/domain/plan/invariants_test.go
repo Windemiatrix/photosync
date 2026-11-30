@@ -206,6 +206,7 @@ func limited(t rapid.TB, in plan.Input) {
 	want, budget := outcome(after(in, p, delta)), assetsWithOps(p)
 	cur, before := in, budget+1
 	for run := 0; ; run++ {
+		onePairPerDir(t, cur.State.AlbumPairs)
 		next, d, err := plan.Build(cur)
 		if err != nil {
 			t.Fatalf("Build of run %d: %v", run, err)
@@ -444,14 +445,7 @@ func checkApplied(t rapid.TB, p domain.Plan, next plan.Input) {
 			t.Fatalf("the component %+v lies beside no main file of its asset:\n%+v", l, next.State.Links)
 		}
 	}
-	dirs := map[domain.AlbumPair]bool{}
-	for _, x := range next.State.AlbumPairs {
-		k := domain.AlbumPair{Remote: x.Remote, Root: x.Root, DirPath: x.DirPath}
-		if dirs[k] {
-			t.Fatalf("two album pairs hold %+v:\n%+v", k, next.State.AlbumPairs)
-		}
-		dirs[k] = true
-	}
+	onePairPerDir(t, next.State.AlbumPairs)
 	delta, _, err := plan.Reconcile(next.State, next.Snapshot, next.RunID, next.Policies)
 	if err != nil {
 		t.Fatalf("Reconcile: %v", err)
@@ -472,6 +466,18 @@ func checkApplied(t rapid.TB, p domain.Plan, next plan.Input) {
 		if !reflect.DeepEqual(a, albums[a.ID]) {
 			t.Fatalf("the state holds\n%+v\nwhich the next run reconciles to\n%+v", albums[a.ID], a)
 		}
+	}
+}
+
+func onePairPerDir(t rapid.TB, pairs []domain.AlbumPair) {
+	t.Helper()
+	dirs := map[domain.AlbumPair]bool{}
+	for _, x := range pairs {
+		k := domain.AlbumPair{Remote: x.Remote, Root: x.Root, DirPath: x.DirPath}
+		if dirs[k] {
+			t.Fatalf("two album pairs hold %+v:\n%+v", k, pairs)
+		}
+		dirs[k] = true
 	}
 }
 

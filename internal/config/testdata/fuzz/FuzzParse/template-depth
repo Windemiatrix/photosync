@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("sync:\n  path_template: \"{event_path}/{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}\"\n")

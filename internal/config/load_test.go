@@ -88,6 +88,9 @@ func configErrors(t *testing.T, cfg config.Config, err error) []config.Error {
 		if !errors.As(e, &ce) {
 			t.Fatalf("error %v is not a *config.Error", e)
 		}
+		if !slices.Contains(config.Codes(), ce.Code) {
+			t.Errorf("Code %q is missing from config.Codes()", ce.Code)
+		}
 		got = append(got, *ce)
 	}
 	return got
@@ -116,7 +119,7 @@ func TestParseFull(t *testing.T) {
 		Lang:     "en",
 		StateDir: "/Users/Shared/Example/state",
 		Sync: config.Sync{
-			PathTemplate:       "{event_path}/originals/{original_name}",
+			PathTemplate:       "{event_path}/photo-{original_name}",
 			Exclude:            []string{"Photos/Personal", "*.tmp"},
 			RemotePriority:     []string{"backup", "disk"},
 			SettleMinutes:      5,

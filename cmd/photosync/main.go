@@ -26,10 +26,10 @@ const usage = "usage: photosync version\n"
 func main() {
 	info, _ := debug.ReadBuildInfo()
 	ver, rev := resolve(version, commit, info)
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, ver, rev))
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, ver, rev, info))
 }
 
-func run(args []string, stdout, stderr io.Writer, ver, rev string) int {
+func run(args []string, stdout, stderr io.Writer, ver, rev string, info *debug.BuildInfo) int {
 	if len(args) == 0 {
 		_, _ = io.WriteString(stderr, usage) // nothing more to do if stderr is broken
 		return 2
@@ -40,7 +40,7 @@ func run(args []string, stdout, stderr io.Writer, ver, rev string) int {
 			_, _ = io.WriteString(stderr, usage) // nothing more to do if stderr is broken
 			return 2
 		}
-		if _, err := fmt.Fprintf(stdout, "photosync %s (commit %s, %s)\n", ver, rev, runtime.Version()); err != nil {
+		if _, err := fmt.Fprintln(stdout, versionLine(ver, rev, info)); err != nil {
 			return 1
 		}
 		return 0
@@ -48,6 +48,32 @@ func run(args []string, stdout, stderr io.Writer, ver, rev string) int {
 		_, _ = fmt.Fprintf(stderr, "photosync: unknown command %q\n%s", args[0], usage) // nothing more to do if stderr is broken
 		return 2
 	}
+}
+
+func versionLine(ver, rev string, info *debug.BuildInfo) string {
+	var when, cgo string
+	if t := setting(info, "vcs.time"); t != "" {
+		when = t + ", "
+	}
+	if c := setting(info, "CGO_ENABLED"); c != "" {
+		cgo = ", CGO_ENABLED=" + c
+	}
+	return "photosync " + ver + " (commit " + rev + ", " + when +
+		runtime.Version() + ", " + runtime.GOOS + "/" + runtime.GOARCH + cgo + ")"
+}
+
+// setting reads one named key: the other settings, -ldflags above all, can
+// carry what the build was given, such as the OAuth client secret.
+func setting(info *debug.BuildInfo, key string) string {
+	if info == nil {
+		return ""
+	}
+	for _, s := range info.Settings {
+		if s.Key == key {
+			return s.Value
+		}
+	}
+	return ""
 }
 
 func resolve(version, commit string, info *debug.BuildInfo) (ver, rev string) {
@@ -59,29 +85,13 @@ func resolve(version, commit string, info *debug.BuildInfo) (ver, rev string) {
 		}
 	}
 	if rev == "" {
-		rev = "unknown"
-		if info != nil {
-			rev = vcsRevision(info)
+		rev = setting(info, "vcs.revision")
+		switch {
+		case rev == "":
+			rev = "unknown"
+		case setting(info, "vcs.modified") == "true":
+			rev += "+dirty"
 		}
 	}
 	return ver, rev
-}
-
-func vcsRevision(info *debug.BuildInfo) string {
-	rev, dirty := "", false
-	for _, s := range info.Settings {
-		switch s.Key {
-		case "vcs.revision":
-			rev = s.Value
-		case "vcs.modified":
-			dirty = s.Value == "true"
-		}
-	}
-	if rev == "" {
-		return "unknown"
-	}
-	if dirty {
-		rev += "+dirty"
-	}
-	return rev
 }

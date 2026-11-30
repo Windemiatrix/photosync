@@ -1,8 +1,12 @@
 package domain_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/Windemiatrix/photosync/internal/domain"
@@ -31,6 +35,39 @@ func TestBoundarySecret(t *testing.T) {
 	checkMasked(t, "JSON", secretJSON(t, s), `"***"`)
 	checkMasked(t, "JSON pointer", secretJSON(t, &s), `"***"`)
 	checkMasked(t, "JSON field", secretJSON(t, secretHolder{s}), `{"Value":"***"}`)
+}
+
+func TestBoundarySecretSlog(t *testing.T) {
+	t.Parallel()
+	s := domain.Secret(maskCanary)
+	forms := map[string]func(*slog.Logger){
+		"Any value":   func(l *slog.Logger) { l.Debug("m", slog.Any("k", s)) },
+		"Any pointer": func(l *slog.Logger) { l.Debug("m", slog.Any("k", &s)) },
+		"key value":   func(l *slog.Logger) { l.Debug("m", "k", s) },
+		"With":        func(l *slog.Logger) { l.With("k", s).Debug("m") },
+		"field":       func(l *slog.Logger) { l.Debug("m", "k", secretHolder{s}) },
+		"Group":       func(l *slog.Logger) { l.Debug("m", slog.Group("g", "k", s)) },
+	}
+	handlers := map[string]func(io.Writer, *slog.HandlerOptions) slog.Handler{
+		"text": func(w io.Writer, o *slog.HandlerOptions) slog.Handler { return slog.NewTextHandler(w, o) },
+		"json": func(w io.Writer, o *slog.HandlerOptions) slog.Handler { return slog.NewJSONHandler(w, o) },
+	}
+	for hName, newHandler := range handlers {
+		for fName, log := range forms {
+			t.Run(hName+"/"+fName, func(t *testing.T) {
+				t.Parallel()
+				var buf bytes.Buffer
+				log(slog.New(newHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+				out := buf.String()
+				if strings.Contains(out, maskCanary) {
+					t.Errorf("output %q contains the secret", out)
+				}
+				if !strings.Contains(out, "***") {
+					t.Errorf("output %q has no mask", out)
+				}
+			})
+		}
+	}
 }
 
 func checkMasked(t *testing.T, form, got, want string) {
