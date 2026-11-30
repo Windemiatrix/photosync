@@ -1,0 +1,17 @@
+photosync keeps the Photos library on a Mac in sync with Yandex Disk:
+the cloud holds the shots in folders by year and date.
+
+Usage:
+  photosync <command> [flags]
+
+Commands:
+  help        show help for a command
+  version     show the version and build settings
+
+Flags:
+  -h, --help         show help
+      --lang ru|en   help and message language (else PHOTOSYNC_LANG, then ru)
+      --no-color     do not color the output (NO_COLOR does the same)
+      --version      show the version (same as photosync version)
+
+Help for a command: photosync help <command>

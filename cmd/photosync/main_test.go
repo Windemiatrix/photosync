@@ -2,12 +2,23 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"reflect"
 	"runtime"
 	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
+
+	"github.com/Windemiatrix/photosync/internal/config"
+	"github.com/Windemiatrix/photosync/internal/i18n"
 )
 
 func TestResolve(t *testing.T) {
@@ -170,48 +181,406 @@ func TestVersionWhitelist(t *testing.T) {
 	}
 }
 
-func TestVersionCommand(t *testing.T) {
+const (
+	esc  = string(rune(0x1b))
+	rlo  = string(rune(0x202e))
+	csi  = string(rune(0x9b))
+	evil = esc + "[31m" + rlo + csi
+	typo = "verison" //nolint:misspell // the typo is the input under test
+)
+
+// colorTerm allows color as far as the environment goes, so that a test of
+// stdout also shows that stdout is never colored.
+var colorTerm = map[string]string{"TERM": "xterm-256color"}
+
+func testEnv(args []string, vars map[string]string, tty bool) (e env, stdout, stderr *bytes.Buffer) {
+	stdout, stderr = &bytes.Buffer{}, &bytes.Buffer{}
+	return env{
+		args:      args,
+		getenv:    func(key string) string { return vars[key] },
+		stdout:    stdout,
+		stderr:    stderr,
+		stderrTTY: tty,
+		version:   "v1.2.3",
+		commit:    "abc123",
+		info:      buildInfo(debug.BuildSetting{Key: "CGO_ENABLED", Value: "1"}),
+	}, stdout, stderr
+}
+
+// msg fails on a key that the catalog lacks: T gives such a key back, and the
+// code and the test would then agree on it. It fails on "%!" too: the code
+// would print that mark of a wrong argument just as the test expects it.
+func msg(t *testing.T, c i18n.Catalog, key string, args ...any) string {
+	t.Helper()
+	s := c.T(key, args...)
+	if s == key || strings.Contains(s, "%!") {
+		t.Fatalf("T(%q, %q) = %q: no such key or wrong arguments", key, args, s)
+	}
+	return s
+}
+
+func errorBlock(t *testing.T, c i18n.Catalog, key string, textArgs, fixArgs []any) string {
+	t.Helper()
+	return msg(t, c, "ui.msg.line", msg(t, c, "ui.msg.error"), msg(t, c, key, textArgs...)) + "\n  " +
+		msg(t, c, "ui.msg.line", msg(t, c, "ui.msg.fix"), msg(t, c, key+".fix", fixArgs...)) + "\n"
+}
+
+// assertClean takes the runes, not the bytes: the byte 0x9b is also a part of
+// Cyrillic letters, such as Л. A lone 0x9b byte is invalid UTF-8.
+func assertClean(t *testing.T, stderr string) {
+	t.Helper()
+	if !utf8.ValidString(stderr) || strings.ContainsAny(stderr, esc+rlo+csi) {
+		t.Errorf("stderr = %q, want valid UTF-8 without ESC, U+202E and U+009B", stderr)
+	}
+}
+
+func golden(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestHelp(t *testing.T) {
 	t.Parallel()
 
-	var stdout, stderr bytes.Buffer
-	info := buildInfo(debug.BuildSetting{Key: "CGO_ENABLED", Value: "1"})
-	if code := run([]string{"version"}, &stdout, &stderr, "v1.2.3", "abc123", info); code != 0 {
-		t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr.String())
+	tests := []struct {
+		name string
+		args []string
+		vars map[string]string
+		lang string
+	}{
+		{name: "no arguments", lang: "ru"},
+		{name: "--help", args: []string{"--help"}, lang: "ru"},
+		{name: "-h", args: []string{"-h"}, lang: "ru"},
+		{name: "help", args: []string{"help"}, lang: "ru"},
+		{name: "--lang ru", args: []string{"--lang", "ru", "--help"}, vars: map[string]string{"PHOTOSYNC_LANG": "en"}, lang: "ru"},
+		{name: "--lang en", args: []string{"--lang", "en", "--help"}, lang: "en"},
+		{name: "--lang=en", args: []string{"--lang=en", "-h"}, lang: "en"},
+		{name: "help --lang en", args: []string{"help", "--lang", "en"}, lang: "en"},
+		{name: "PHOTOSYNC_LANG", args: []string{"--help"}, vars: map[string]string{"PHOTOSYNC_LANG": "en"}, lang: "en"},
 	}
-	want := "photosync v1.2.3 (commit abc123, " + goPart + ", CGO_ENABLED=1)\n"
-	if got := stdout.String(); got != want {
-		t.Errorf("stdout = %q, want %q", got, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			vars := maps.Clone(colorTerm)
+			maps.Copy(vars, tt.vars)
+			e, stdout, stderr := testEnv(tt.args, vars, true)
+			if code := run(e); code != 0 {
+				t.Errorf("exit code = %d, want 0", code)
+			}
+			if stderr.Len() != 0 {
+				t.Errorf("stderr = %q, want empty", stderr.String())
+			}
+			if got, want := stdout.String(), golden(t, "help."+tt.lang+".golden"); got != want {
+				t.Errorf("stdout = %q, want %q", got, want)
+			}
+		})
 	}
-	if stderr.Len() != 0 {
-		t.Errorf("stderr = %q, want empty", stderr.String())
+}
+
+// The help of a command without subcommands has no list of commands and no
+// flags of its own: --version belongs to the root only.
+var versionHelp = map[string]string{
+	"ru": "Печатает одной строкой версию photosync, коммит, версию Go, систему\n" +
+		"и архитектуру. Приложите эту строку к сообщению об ошибке.\n\n" +
+		"Использование:\n  photosync version [флаги]\n\n" +
+		"Флаги для всех команд:\n" +
+		"  -h, --help         показать справку\n" +
+		"      --lang ru|en   язык справки и сообщений (иначе PHOTOSYNC_LANG, затем ru)\n" +
+		"      --no-color     не раскрашивать вывод (так же действует NO_COLOR)\n",
+	"en": "Prints the photosync version, commit, Go version, system and\n" +
+		"architecture on one line. Attach this line to a bug report.\n\n" +
+		"Usage:\n  photosync version [flags]\n\n" +
+		"Flags for all commands:\n" +
+		"  -h, --help         show help\n" +
+		"      --lang ru|en   help and message language (else PHOTOSYNC_LANG, then ru)\n" +
+		"      --no-color     do not color the output (NO_COLOR does the same)\n",
+}
+
+func TestVersionHelp(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		args []string
+		lang string
+	}{
+		{[]string{"help", "version"}, "ru"},
+		{[]string{"version", "-h"}, "ru"},
+		{[]string{"version", "--lang", "en", "--help"}, "en"},
+	}
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			t.Parallel()
+			e, stdout, stderr := testEnv(tt.args, colorTerm, true)
+			if code := run(e); code != 0 {
+				t.Errorf("exit code = %d, want 0", code)
+			}
+			if stderr.Len() != 0 {
+				t.Errorf("stderr = %q, want empty", stderr.String())
+			}
+			if got, want := stdout.String(), versionHelp[tt.lang]; got != want {
+				t.Errorf("stdout = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func langErr(value, source string) usageError {
+	return usageError{key: "err.cli.lang_invalid", args: []any{value, source}}
+}
+
+func TestLanguage(t *testing.T) {
+	t.Parallel()
+
+	ruVar := map[string]string{"PHOTOSYNC_LANG": "ru"}
+	enVar := map[string]string{"PHOTOSYNC_LANG": "en"}
+	tests := []struct {
+		name    string
+		args    []string
+		vars    map[string]string
+		want    string
+		wantErr usageError
+	}{
+		{name: "nothing", want: "ru"},
+		{name: "flag", args: []string{"--lang", "en"}, want: "en"},
+		{name: "flag with =", args: []string{"--lang=en"}, want: "en"},
+		{name: "flag after the command", args: []string{"version", "--lang", "en"}, want: "en"},
+		{name: "after another flag", args: []string{"--no-color", "--lang", "en"}, want: "en"},
+		{name: "variable", vars: enVar, want: "en"},
+		{name: "flag ru beats the variable", args: []string{"--lang", "ru"}, vars: enVar, want: "ru"},
+		{name: "flag en beats the variable", args: []string{"--lang", "en"}, vars: ruVar, want: "en"},
+		{name: "empty variable", vars: map[string]string{"PHOTOSYNC_LANG": ""}, want: "ru"},
+		{name: "not a flag after --", args: []string{"version", "--", "--lang", "en"}, want: "ru"},
+		// cobra reports the flag; its error is in the language of the variable.
+		{name: "flag without a value", args: []string{"--lang"}, vars: enVar, want: "en"},
+		{name: "valid flag, unknown variable", args: []string{"--lang", "en"}, vars: map[string]string{"PHOTOSYNC_LANG": "de"}, want: "en"},
+		{name: "unknown flag value", args: []string{"--lang", "de"}, wantErr: langErr("de", "--lang")},
+		{name: "unknown flag value, valid variable", args: []string{"--lang", "de"}, vars: enVar, wantErr: langErr("de", "--lang")},
+		{name: "upper case", args: []string{"--lang", "EN"}, wantErr: langErr("EN", "--lang")},
+		{name: "unknown variable", vars: map[string]string{"PHOTOSYNC_LANG": "de"}, wantErr: langErr("de", "PHOTOSYNC_LANG")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := language(previewFlags(tt.args), func(key string) string { return tt.vars[key] })
+			if tt.wantErr.key != "" {
+				var ue usageError
+				if !errors.As(err, &ue) || !reflect.DeepEqual(ue, tt.wantErr) {
+					t.Errorf("language(%q) error = %#v, want %#v", tt.args, err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || got != tt.want {
+				t.Errorf("language(%q) = %q, %v; want %q, nil", tt.args, got, err, tt.want)
+			}
+		})
 	}
 }
 
 func TestUsageErrors(t *testing.T) {
 	t.Parallel()
 
+	lone := "x" + string([]byte{0x9b})
 	tests := []struct {
-		name string
-		args []string
-		want string
+		name      string
+		args      []string
+		vars      map[string]string
+		lang      string
+		key       string
+		kargs     []any
+		fixArgs   []any // nil: kargs
+		detail    string
+		anyDetail bool // pflag words the detail: only its label is pinned
 	}{
-		{name: "no arguments", args: nil, want: "usage: photosync version"},
-		{name: "unknown command", args: []string{"sync"}, want: `unknown command "sync"`},
-		{name: "extra argument", args: []string{"version", "extra"}, want: "usage: photosync version"},
+		{name: "unknown command", args: []string{"unknown-command"}, key: "err.cli.unknown_command", kargs: []any{"unknown-command"}},
+		{name: "typo", args: []string{typo}, key: "err.cli.unknown_command_typo", kargs: []any{typo, "version"}},
+		{name: "help with a typo", args: []string{"help", typo}, key: "err.cli.unknown_command_typo", kargs: []any{typo, "version"}},
+		{name: "completion", args: []string{"completion"}, key: "err.cli.unknown_command", kargs: []any{"completion"}},
+		{name: "in English", args: []string{"--lang", "en", "unknown-command"}, lang: "en", key: "err.cli.unknown_command", kargs: []any{"unknown-command"}},
+		{name: "unknown flag", args: []string{"--bogus"}, key: "err.cli.flag", fixArgs: []any{"photosync"}, detail: "unknown flag: --bogus"},
+		{name: "flag without a value", args: []string{"--lang"}, key: "err.cli.flag", fixArgs: []any{"photosync"}, anyDetail: true},
+		{name: "extra argument", args: []string{"version", "extra"}, key: "err.cli.extra_args", kargs: []any{"version", "extra"}},
+		{name: "help with an extra argument", args: []string{"help", "version", "extra"}, key: "err.cli.extra_args", kargs: []any{"version", "extra"}},
+		{name: "flag after --", args: []string{"version", "--", "--lang", "en"}, key: "err.cli.extra_args", kargs: []any{"version", "--lang"}},
+		{name: "unknown language in the flag", args: []string{"--lang", "de"}, key: "err.cli.lang_invalid", kargs: []any{"de", "--lang"}},
+		{name: "unknown language in the variable", vars: map[string]string{"PHOTOSYNC_LANG": "de"}, key: "err.cli.lang_invalid", kargs: []any{"de", "PHOTOSYNC_LANG"}},
+		{name: "control characters in a command", args: []string{"x" + evil}, key: "err.cli.unknown_command", kargs: []any{i18n.Escape("x" + evil)}},
+		{name: "control characters in an argument", args: []string{"version", "extra" + evil}, key: "err.cli.extra_args", kargs: []any{"version", i18n.Escape("extra" + evil)}},
+		{name: "invalid UTF-8 in a command", args: []string{lone}, key: "err.cli.unknown_command", kargs: []any{i18n.Escape(lone)}},
+		{name: "control characters in a flag", args: []string{"--bo" + evil + "gus"}, key: "err.cli.flag", fixArgs: []any{"photosync"}, detail: "unknown flag: --bo" + i18n.Escape(evil) + "gus"},
+		{name: "control characters in the flag value", args: []string{"--lang", evil}, key: "err.cli.lang_invalid", kargs: []any{i18n.Escape(evil), "--lang"}},
+		{name: "control characters in the variable", vars: map[string]string{"PHOTOSYNC_LANG": evil}, key: "err.cli.lang_invalid", kargs: []any{i18n.Escape(evil), "PHOTOSYNC_LANG"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			var stdout, stderr bytes.Buffer
-			code := run(tt.args, &stdout, &stderr, "devel", "unknown", nil)
-			if code != 2 {
-				t.Errorf("exit code = %d, want 2", code)
+			e, stdout, stderr := testEnv(tt.args, tt.vars, false)
+			if code := run(e); code != 1 {
+				t.Errorf("exit code = %d, want 1", code)
 			}
 			if stdout.Len() != 0 {
 				t.Errorf("stdout = %q, want empty", stdout.String())
 			}
-			if !strings.Contains(stderr.String(), tt.want) {
-				t.Errorf("stderr = %q, want it to contain %q", stderr.String(), tt.want)
+			got := stderr.String()
+			assertClean(t, got)
+			fixArgs := tt.fixArgs
+			if fixArgs == nil {
+				fixArgs = tt.kargs
+			}
+			c := i18n.New(tt.lang)
+			want := errorBlock(t, c, tt.key, tt.kargs, fixArgs)
+			if tt.key == "err.cli.lang_invalid" {
+				want += errorBlock(t, i18n.New("en"), tt.key, tt.kargs, fixArgs)
+			}
+			if tt.detail != "" {
+				want += "  " + msg(t, c, "ui.msg.line", msg(t, c, "ui.msg.details"), tt.detail) + "\n"
+			}
+			rest, ok := strings.CutPrefix(got, want)
+			switch {
+			case !ok:
+				t.Errorf("stderr = %q, want it to start with %q", got, want)
+			case tt.anyDetail:
+				label := "  " + msg(t, c, "ui.msg.details") + " "
+				if !strings.HasPrefix(rest, label) || strings.Count(rest, "\n") != 1 || !strings.HasSuffix(rest, "\n") {
+					t.Errorf("stderr after the fix = %q, want one line that starts with %q", rest, label)
+				}
+			case rest != "":
+				t.Errorf("stderr = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestUsageErrorText(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		args []string
+		vars map[string]string
+		want string
+	}{
+		{
+			name: "ru",
+			args: []string{typo},
+			want: "Ошибка: в этой версии нет команды «" + typo + "».\n" +
+				"  Что делать: вероятно, вы имели в виду photosync version.\n",
+		},
+		{
+			name: "en",
+			args: []string{"--lang", "en", "--bogus"},
+			want: "Error: a flag is unknown or its value does not fit.\n" +
+				"  What to do: check the flags against the help: photosync --help.\n" +
+				"  Details: unknown flag: --bogus.\n",
+		},
+		{
+			name: "unknown language, in both",
+			vars: map[string]string{"PHOTOSYNC_LANG": "de"},
+			want: "Ошибка: язык «de» в PHOTOSYNC_LANG неизвестен.\n" +
+				"  Что делать: укажите в PHOTOSYNC_LANG «ru» или «en».\n" +
+				"Error: the language “de” in PHOTOSYNC_LANG is unknown.\n" +
+				"  What to do: set PHOTOSYNC_LANG to “ru” or “en”.\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e, stdout, stderr := testEnv(tt.args, tt.vars, false)
+			if code := run(e); code != 1 {
+				t.Errorf("exit code = %d, want 1", code)
+			}
+			if stdout.Len() != 0 {
+				t.Errorf("stdout = %q, want empty", stdout.String())
+			}
+			if got := stderr.String(); got != tt.want {
+				t.Errorf("stderr = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestColor(t *testing.T) {
+	t.Parallel()
+
+	for _, tty := range []bool{false, true} {
+		for _, flag := range []bool{false, true} {
+			for _, noColor := range []string{"", "1"} {
+				for _, term := range []string{"xterm-256color", "dumb"} {
+					args := []string{"unknown-command"}
+					if flag {
+						args = append([]string{"--no-color"}, args...)
+					}
+					name := fmt.Sprintf("tty=%t/--no-color=%t/NO_COLOR=%s/TERM=%s", tty, flag, noColor, term)
+					t.Run(name, func(t *testing.T) {
+						t.Parallel()
+						e, stdout, stderr := testEnv(args, map[string]string{"NO_COLOR": noColor, "TERM": term}, tty)
+						if code := run(e); code != 1 || stdout.Len() != 0 {
+							t.Errorf("exit code = %d, stdout = %q; want 1 and empty", code, stdout.String())
+						}
+						label := msg(t, i18n.New("ru"), "ui.msg.error")
+						want := label + " "
+						if tty && !flag && noColor == "" && term != "dumb" {
+							want = esc + "[31m" + label + esc + "[0m "
+						}
+						got := stderr.String()
+						if !strings.HasPrefix(got, want) || strings.Count(got, esc) != strings.Count(want, esc) {
+							t.Errorf("stderr = %q, want it to start with %q and have no other ESC", got, want)
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
+func TestExitCode(t *testing.T) {
+	t.Parallel()
+
+	cfg := &config.Error{Key: "lang", Code: "lang_invalid"}
+	tests := []struct {
+		name string
+		err  error
+		want int
+	}{
+		{"nil", nil, 0},
+		{"plain", errors.New("x"), 1},
+		{"usage", usageError{key: "err.cli.flag"}, 1},
+		{"wrapped usage", fmt.Errorf("x: %w", usageError{key: "err.cli.flag"}), 1},
+		{"config", cfg, 1},
+		{"joined config", errors.Join(cfg, &config.Error{Key: "sync", Code: "not_section"}), 1},
+		{"missing file", fmt.Errorf("x: %w", fs.ErrNotExist), 1},
+		// No signal handler is set: on Ctrl+C Go itself exits with 130.
+		{"canceled", context.Canceled, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := exitCode(tt.err); got != tt.want {
+				t.Errorf("exitCode(%v) = %d, want %d", tt.err, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestVersionCommand(t *testing.T) {
+	t.Parallel()
+
+	want := "photosync v1.2.3 (commit abc123, " + goPart + ", CGO_ENABLED=1)\n"
+	for _, args := range [][]string{{"version"}, {"--version"}} {
+		t.Run(args[0], func(t *testing.T) {
+			t.Parallel()
+			e, stdout, stderr := testEnv(args, colorTerm, true)
+			if code := run(e); code != 0 {
+				t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr.String())
+			}
+			if got := stdout.String(); got != want {
+				t.Errorf("stdout = %q, want %q", got, want)
+			}
+			if stderr.Len() != 0 {
+				t.Errorf("stderr = %q, want empty", stderr.String())
 			}
 		})
 	}
@@ -224,8 +593,15 @@ func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("write fa
 func TestVersionWriteFailure(t *testing.T) {
 	t.Parallel()
 
-	var stderr bytes.Buffer
-	if code := run([]string{"version"}, failingWriter{}, &stderr, "devel", "unknown", nil); code != 1 {
+	e, _, stderr := testEnv([]string{"version"}, nil, false)
+	e.stdout = failingWriter{}
+	if code := run(e); code != 1 {
 		t.Errorf("exit code = %d, want 1", code)
+	}
+	want := "Ошибка: не удалось завершить команду.\n" +
+		"  Что делать: повторите команду; если ошибка не уйдёт — сообщите об ошибке на github.com/Windemiatrix/photosync/issues и приложите вывод photosync version и строку «Подробности».\n" +
+		"  Подробности: write failed.\n"
+	if got := stderr.String(); got != want {
+		t.Errorf("stderr = %q, want %q", got, want)
 	}
 }

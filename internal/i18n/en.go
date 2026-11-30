@@ -190,4 +190,50 @@ var en = map[string]string{
 	"ui.progress.bytes":           "%[1]s of %[2]s",
 	"ui.progress.speed":           "%[1]s/s",
 	"ui.progress.eta":             "~%[1]s left",
+
+	"help.root.short": "sync Photos on a Mac with Yandex Disk",
+	"help.root.long":  "photosync keeps the Photos library on a Mac in sync with Yandex Disk:\nthe cloud holds the shots in folders by year and date.",
+	"help.root.usage": "photosync <command> [flags]",
+
+	"help.version.short": "show the version and build settings",
+	"help.version.long":  "Prints the photosync version, commit, Go version, system and\narchitecture on one line. Attach this line to a bug report.",
+	"help.version.usage": "photosync version [flags]",
+
+	"help.help.short": "show help for a command",
+	"help.help.long":  "Shows help for a command, such as: photosync help version",
+	"help.help.usage": "photosync help [command]",
+
+	"help.usage":        "Usage:",
+	"help.commands":     "Commands:",
+	"help.flags":        "Flags:",
+	"help.global_flags": "Flags for all commands:",
+	"help.more":         "Help for a command: photosync help <command>",
+
+	"flag.help":     "show help",
+	"flag.version":  "show the version (same as photosync version)",
+	"flag.lang":     "help and message language (else PHOTOSYNC_LANG, then ru)",
+	"flag.no_color": "do not color the output (NO_COLOR does the same)",
+
+	"err.cli.unknown_command":     "this version has no command “%[1]s”",
+	"err.cli.unknown_command.fix": "compare “%[1]s” with the list of commands: photosync --help",
+
+	"err.cli.unknown_command_typo":     "this version has no command “%[1]s”",
+	"err.cli.unknown_command_typo.fix": "you probably meant photosync %[2]s",
+
+	"err.cli.extra_args":     "extra argument “%[2]s”: the %[1]s command takes no arguments",
+	"err.cli.extra_args.fix": "remove it; see photosync help %[1]s",
+
+	"err.cli.flag":     "a flag is unknown or its value does not fit",
+	"err.cli.flag.fix": "check the flags against the help: %[1]s --help",
+
+	"err.cli.lang_invalid":     "the language “%[1]s” in %[2]s is unknown",
+	"err.cli.lang_invalid.fix": "set %[2]s to “ru” or “en”",
+
+	"err.unexpected":     "the command could not finish",
+	"err.unexpected.fix": "run the command again; if the error stays, open an issue at github.com/Windemiatrix/photosync/issues with the output of photosync version and the “Details” line",
+
+	"ui.msg.error":   "Error:",
+	"ui.msg.fix":     "What to do:",
+	"ui.msg.details": "Details:",
+	"ui.msg.line":    "%[1]s %[2]s.",
 }
