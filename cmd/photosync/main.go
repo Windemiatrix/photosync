@@ -1,20 +1,25 @@
 // Command photosync keeps a macOS Photos library and Yandex Disk in sync as
 // plain year/date folders.
 //
-// Work in progress: only "photosync version" exists so far. The planned
-// commands and their safety rules are described in README.md.
+// Work in progress: only "photosync version" and "photosync config validate"
+// exist so far. The planned commands and their safety rules are described in
+// README.md.
 package main
 
 import (
 	"errors"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 
 	"golang.org/x/term"
 
 	"github.com/Windemiatrix/go-libs/cliout"
+	"github.com/Windemiatrix/photosync/internal/config"
 	"github.com/Windemiatrix/photosync/internal/i18n"
 )
 
@@ -56,7 +61,8 @@ func run(e env) int {
 	flags := previewFlags(e.args)
 	noColor, _ := flags.GetBool("no-color")
 	color := e.stderrTTY && !noColor && e.getenv("NO_COLOR") == "" && e.getenv("TERM") != "dumb"
-	lang, err := language(flags, e.getenv, configPath(flags, e.getenv, e.home))
+	path := configPath(flags, e.getenv, e.home)
+	lang, err := language(flags, e.getenv, path)
 	if err != nil {
 		// The language is unknown, so the user may read either of the two.
 		printError(e.stderr, i18n.New("ru"), color, err)
@@ -66,16 +72,22 @@ func run(e env) int {
 	c := i18n.New(lang)
 	format, err := outputFormat(flags)
 	if err == nil {
-		err = newRoot(c, e, format).Execute()
+		err = newRoot(c, e, format, color, path).Execute()
 	}
-	if err != nil {
+	if err != nil && !errors.Is(err, errShown) {
 		printError(e.stderr, c, color, err)
 	}
 	return exitCode(err)
 }
 
-// usageError holds values from argv and the environment, escaped by the code
-// that makes it; the fix shows fixArgs after args.
+// errShown ends a command whose faults are already printed: exit code 1, no
+// message from run.
+var errShown = errors.New("shown")
+
+// usageError is an error with a key of the catalog: a usage error, err.cli.*,
+// or a fault of the configuration file as a whole, err.config_file.*. It holds
+// values from argv and the environment, escaped by the code that makes it; the
+// fix shows fixArgs after args.
 type usageError struct {
 	key           string
 	args, fixArgs []any
@@ -84,19 +96,26 @@ type usageError struct {
 
 func (e usageError) Error() string { return e.key }
 
+// printError builds the texts from the catalog and leaves the layout to
+// printMessage.
 func printError(w io.Writer, c i18n.Catalog, color bool, err error) {
 	var ue usageError
 	if !errors.As(err, &ue) {
 		ue = usageError{key: "err.unexpected", detail: i18n.Escape(err.Error())}
 	}
+	printMessage(w, c, color, c.T(ue.key, ue.args...), c.T(ue.key+".fix", append(ue.args, ue.fixArgs...)...), ue.detail)
+}
+
+// printMessage lays out a message: what happened, then what to do and the
+// details, each after its label; the texts come ready.
+func printMessage(w io.Writer, c i18n.Catalog, color bool, text, fix, detail string) {
 	label := c.T("ui.msg.error")
 	if color {
 		label = "\x1b[31m" + label + "\x1b[0m"
 	}
-	out := c.T("ui.msg.line", label, c.T(ue.key, ue.args...)) + "\n  " +
-		c.T("ui.msg.line", c.T("ui.msg.fix"), c.T(ue.key+".fix", append(ue.args, ue.fixArgs...)...)) + "\n"
-	if ue.detail != "" {
-		out += "  " + c.T("ui.msg.line", c.T("ui.msg.details"), ue.detail) + "\n"
+	out := c.T("ui.msg.line", label, text) + "\n  " + c.T("ui.msg.line", c.T("ui.msg.fix"), fix) + "\n"
+	if detail != "" {
+		out += "  " + c.T("ui.msg.line", c.T("ui.msg.details"), detail) + "\n"
 	}
 	_, _ = io.WriteString(w, out) // nothing more to do if stderr is broken
 }
@@ -120,6 +139,104 @@ type versionInfo struct {
 	OS         string `json:"os" yaml:"os"`
 	Arch       string `json:"arch" yaml:"arch"`
 	CGOEnabled string `json:"cgo_enabled,omitempty" yaml:"cgo_enabled,omitempty"`
+}
+
+// report is the result of config validate: json and yaml print every
+// exported field, so a new field is a new key of the output.
+type report struct {
+	c      i18n.Catalog
+	File   string    `json:"file" yaml:"file"`
+	Errors []finding `json:"errors" yaml:"errors"`
+}
+
+type finding struct {
+	Code    string `json:"code" yaml:"code"` // the catalog key without "err.", such as "config.unknown_key"
+	Params  params `json:"params" yaml:"params"`
+	Message string `json:"message" yaml:"message"`
+	Fix     string `json:"fix" yaml:"fix"`
+}
+
+type params struct {
+	Key   string `json:"key" yaml:"key"`
+	Value string `json:"value" yaml:"value"`
+	Line  int    `json:"line" yaml:"line"`
+}
+
+func check(c i18n.Catalog, path string) (report, error) {
+	if path == "" {
+		return report{}, usageError{key: "err.config_file.home_unknown"}
+	}
+	cfg, err := config.Load(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return report{}, usageError{key: "err.config_file.missing", args: []any{i18n.Escape(path)}}
+	}
+	if err == nil {
+		err = cfg.Validate()
+	}
+	// [] rather than null: a script reads errors without a check for null.
+	r := report{c: c, File: path, Errors: []finding{}}
+	if err != nil {
+		r.Errors, err = findings(c, err)
+	}
+	return r, err
+}
+
+// findings takes the *config.Error of err, one or an errors.Join of them; any
+// other error comes back as it is.
+func findings(c i18n.Catalog, err error) ([]finding, error) {
+	list := []error{err}
+	var joined interface{ Unwrap() []error }
+	if errors.As(err, &joined) {
+		list = joined.Unwrap()
+	}
+	out := make([]finding, 0, len(list))
+	for _, e := range list {
+		var ce *config.Error
+		if !errors.As(e, &ce) {
+			return nil, err
+		}
+		key := "err.config." + ce.Code
+		var args []any
+		if ce.Code == "too_large" {
+			size, _ := strconv.ParseInt(ce.Value, 10, 64) // config writes the limit as a number
+			args = []any{c.Size(size)}
+		}
+		out = append(out, finding{
+			Code:    "config." + ce.Code,
+			Params:  params{Key: ce.Key, Value: ce.Value, Line: ce.Line},
+			Message: c.T(key, args...),
+			Fix:     c.T(key + ".fix"),
+		})
+	}
+	return out, nil
+}
+
+// print gives the texts to printMessage as they are: printError would pass
+// the arguments of the message to the fix as well.
+func (r report) print(w io.Writer, color bool) {
+	for _, f := range r.Errors {
+		place := i18n.Escape(filepath.Base(r.File))
+		if f.Params.Line > 0 {
+			place += ":" + strconv.Itoa(f.Params.Line)
+		}
+		if f.Params.Key != "" {
+			place += ", " + i18n.Escape(f.Params.Key)
+		}
+		var detail string
+		// The size limit is already in the message.
+		if f.Params.Value != "" && f.Code != "config.too_large" {
+			detail = r.c.T("ui.config.value", i18n.Escape(f.Params.Value))
+		}
+		printMessage(w, r.c, color, place+": "+f.Message, f.Fix, detail)
+	}
+}
+
+// Document leaves the path as it is: cliout escapes it in text and table.
+func (r report) Document() cliout.Document {
+	if len(r.Errors) == 0 {
+		return cliout.Document{Title: r.c.T("ui.config.ok", r.File)}
+	}
+	return cliout.Document{Title: r.c.T("ui.config.failed", r.File, r.c.Num(int64(len(r.Errors))))}
 }
 
 func newVersion(version, commit string, info *debug.BuildInfo) versionInfo {

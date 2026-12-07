@@ -17,7 +17,7 @@ var ru = map[string]string{
 	"err.config.conflict_invalid.fix": "напишите «remote_wins», «icloud_wins», «ask» или «skip»",
 
 	"err.config.deletes_invalid":     "не выбрано или неизвестно, что делать с объектом, удалённым на одной из сторон",
-	"err.config.deletes_invalid.fix": "напишите «quarantine», «none» или «propagate» (что значит каждое — docs/config.md) или задайте на один запуск флагом --deletes",
+	"err.config.deletes_invalid.fix": "напишите «quarantine», «none» или «propagate» (что значит каждое — docs/config.md)",
 
 	"err.config.derived_copy_invalid":     "нет такой политики для копии снимка в облаке (например, JPEG из RAW)",
 	"err.config.derived_copy_invalid.fix": "напишите «replace_with_original», «keep_both» или «keep_remote»",
@@ -209,7 +209,7 @@ var ru = map[string]string{
 	"help.commands":     "Команды:",
 	"help.flags":        "Флаги:",
 	"help.global_flags": "Флаги для всех команд:",
-	"help.more":         "Справка о команде: photosync help <команда>",
+	"help.more":         "Справка о команде: photosync help %[1]s<команда>",
 
 	"flag.help":     "показать справку",
 	"flag.version":  "показать версию (то же, что photosync version)",
@@ -219,7 +219,7 @@ var ru = map[string]string{
 	"flag.output":   "формат вывода: text (по умолчанию), table, json или yaml",
 
 	"err.cli.unknown_command":     "в этой версии нет команды «%[1]s»",
-	"err.cli.unknown_command.fix": "сверьте «%[1]s» со списком команд: photosync --help",
+	"err.cli.unknown_command.fix": "сверьте «%[1]s» со списком команд: %[2]s --help",
 
 	"err.cli.unknown_command_typo":     "в этой версии нет команды «%[1]s»",
 	"err.cli.unknown_command_typo.fix": "вероятно, вы имели в виду photosync %[2]s",

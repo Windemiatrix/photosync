@@ -760,11 +760,11 @@ func TestUsageErrors(t *testing.T) {
 		detail    string
 		anyDetail bool // pflag words the detail: only its label is pinned
 	}{
-		{name: "unknown command", args: []string{"unknown-command"}, key: "err.cli.unknown_command", kargs: []any{"unknown-command"}},
+		{name: "unknown command", args: []string{"unknown-command"}, key: "err.cli.unknown_command", kargs: []any{"unknown-command", "photosync"}},
 		{name: "typo", args: []string{typo}, key: "err.cli.unknown_command_typo", kargs: []any{typo, "version"}},
 		{name: "help with a typo", args: []string{"help", typo}, key: "err.cli.unknown_command_typo", kargs: []any{typo, "version"}},
-		{name: "completion", args: []string{"completion"}, key: "err.cli.unknown_command", kargs: []any{"completion"}},
-		{name: "in English", args: []string{"--lang", "en", "unknown-command"}, lang: "en", key: "err.cli.unknown_command", kargs: []any{"unknown-command"}},
+		{name: "completion", args: []string{"completion"}, key: "err.cli.unknown_command", kargs: []any{"completion", "photosync"}},
+		{name: "in English", args: []string{"--lang", "en", "unknown-command"}, lang: "en", key: "err.cli.unknown_command", kargs: []any{"unknown-command", "photosync"}},
 		{name: "unknown flag", args: []string{"--bogus"}, key: "err.cli.flag", fixArgs: []any{"photosync"}, detail: "unknown flag: --bogus"},
 		{name: "flag without a value", args: []string{"--lang"}, key: "err.cli.flag", fixArgs: []any{"photosync"}, anyDetail: true},
 		{name: "extra argument", args: []string{"version", "extra"}, key: "err.cli.extra_args", kargs: []any{"version", "extra"}},
@@ -772,9 +772,9 @@ func TestUsageErrors(t *testing.T) {
 		{name: "flag after --", args: []string{"version", "--", "--lang", "en"}, key: "err.cli.extra_args", kargs: []any{"version", "--lang"}},
 		{name: "unknown language in the flag", args: []string{"--lang", "de"}, key: "err.cli.lang_invalid", kargs: []any{"de", "--lang"}},
 		{name: "unknown language in the variable", vars: map[string]string{"PHOTOSYNC_LANG": "de"}, key: "err.cli.lang_invalid", kargs: []any{"de", "PHOTOSYNC_LANG"}},
-		{name: "control characters in a command", args: []string{"x" + evil}, key: "err.cli.unknown_command", kargs: []any{i18n.Escape("x" + evil)}},
+		{name: "control characters in a command", args: []string{"x" + evil}, key: "err.cli.unknown_command", kargs: []any{i18n.Escape("x" + evil), "photosync"}},
 		{name: "control characters in an argument", args: []string{"version", "extra" + evil}, key: "err.cli.extra_args", kargs: []any{"version", i18n.Escape("extra" + evil)}},
-		{name: "invalid UTF-8 in a command", args: []string{lone}, key: "err.cli.unknown_command", kargs: []any{i18n.Escape(lone)}},
+		{name: "invalid UTF-8 in a command", args: []string{lone}, key: "err.cli.unknown_command", kargs: []any{i18n.Escape(lone), "photosync"}},
 		{name: "control characters in a flag", args: []string{"--bo" + evil + "gus"}, key: "err.cli.flag", fixArgs: []any{"photosync"}, detail: "unknown flag: --bo" + i18n.Escape(evil) + "gus"},
 		{name: "control characters in the flag value", args: []string{"--lang", evil}, key: "err.cli.lang_invalid", kargs: []any{i18n.Escape(evil), "--lang"}},
 		{name: "control characters in the variable", vars: map[string]string{"PHOTOSYNC_LANG": evil}, key: "err.cli.lang_invalid", kargs: []any{i18n.Escape(evil), "PHOTOSYNC_LANG"}},
@@ -786,7 +786,7 @@ func TestUsageErrors(t *testing.T) {
 		{name: "control characters in the format", args: []string{"--output", evil}, key: "err.cli.output_format", kargs: []any{i18n.Escape(evil), "--output"}},
 		{name: "invalid UTF-8 in the format", args: []string{"--output", lone}, key: "err.cli.output_format", kargs: []any{i18n.Escape(lone), "--output"}},
 		{name: "format without a value", args: []string{"version", "--output"}, key: "err.cli.flag", fixArgs: []any{"photosync version"}, anyDetail: true},
-		{name: "unknown command with a format", args: []string{"--output", "json", "unknown-command"}, key: "err.cli.unknown_command", kargs: []any{"unknown-command"}},
+		{name: "unknown command with a format", args: []string{"--output", "json", "unknown-command"}, key: "err.cli.unknown_command", kargs: []any{"unknown-command", "photosync"}},
 		{name: "unknown language and format", args: []string{"--lang", "de", "--output", "xml"}, key: "err.cli.lang_invalid", kargs: []any{"de", "--lang"}},
 	}
 	for _, tt := range tests {
@@ -870,6 +870,36 @@ func TestUsageErrorText(t *testing.T) {
 				"  Что делать: укажите в PHOTOSYNC_LANG «ru» или «en».\n" +
 				"Error: the language “de” in PHOTOSYNC_LANG is unknown.\n" +
 				"  What to do: set PHOTOSYNC_LANG to “ru” or “en”.\n",
+		},
+		{
+			name: "unknown command of the root",
+			args: []string{"bogus"},
+			want: "Ошибка: в этой версии нет команды «bogus».\n" +
+				"  Что делать: сверьте «bogus» со списком команд: photosync --help.\n",
+		},
+		{
+			name: "unknown command of config",
+			args: []string{"config", "bogus"},
+			want: "Ошибка: в этой версии нет команды «bogus».\n" +
+				"  Что делать: сверьте «bogus» со списком команд: photosync config --help.\n",
+		},
+		{
+			name: "unknown command of config, en",
+			args: []string{"--lang", "en", "help", "config", "bogus"},
+			want: "Error: this version has no command “bogus”.\n" +
+				"  What to do: compare “bogus” with the list of commands: photosync config --help.\n",
+		},
+		{
+			name: "typo in a command of config",
+			args: []string{"config", "valdate"},
+			want: "Ошибка: в этой версии нет команды «valdate».\n" +
+				"  Что делать: вероятно, вы имели в виду photosync config validate.\n",
+		},
+		{
+			name: "extra argument of config validate",
+			args: []string{"config", "validate", "extra"},
+			want: "Ошибка: лишний аргумент «extra»: команда config validate не принимает аргументов.\n" +
+				"  Что делать: уберите его; справка: photosync help config validate.\n",
 		},
 	}
 	for _, tt := range tests {
