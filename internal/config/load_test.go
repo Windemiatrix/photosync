@@ -71,8 +71,8 @@ func configErrors(t *testing.T, cfg config.Config, err error) []config.Error {
 	if err == nil {
 		t.Fatal("error = nil, want one")
 	}
-	if !reflect.DeepEqual(cfg, config.Config{}) {
-		t.Errorf("Config = %+v, want zero", cfg)
+	if !reflect.DeepEqual(cfg, config.Config{Lang: cfg.Lang}) {
+		t.Errorf("Config = %+v, want zero except Lang", cfg)
 	}
 	if strings.Contains(err.Error(), marker) {
 		t.Errorf("error %q holds the value of a key", err)
@@ -690,6 +690,98 @@ func TestParseWhole(t *testing.T) {
 			}
 			if e.Line != tt.line {
 				t.Errorf("Parse() error line = %d, want %d", e.Line, tt.line)
+			}
+		})
+	}
+}
+
+// The Config of an error of keys holds the Lang of the file and nothing else:
+// the other fields have not been through Validate. The language is not checked.
+func TestParseLang(t *testing.T) {
+	t.Parallel()
+	tests := []struct{ name, data, want string }{
+		{"unknown key after lang", "lang: en\nbogus: 1\n", "en"},
+		{"unknown key before lang", "bogus: 1\nlang: en\n", "en"},
+		{"language not checked", "lang: de\nbogus: 1\n", "de"},
+		{"upper case as read", "lang: EN\nbogus: 1\n", "EN"},
+		{"other fields read", "lang: en\nsync:\n  settle_minutes: 7\nbogus: 1\n", "en"},
+		{"removed key", "lang: en\nsync:\n  albums_root: x\n", "en"},
+		{"wrong kind of another key", "lang: en\nsync:\n  settle_minutes: ten\n", "en"},
+		{"duplicate of another key", "lang: en\nspace:\n  min_free_gb: 1\n  min_free_gb: 2\n", "en"},
+		{"repeated lang, first wins", "lang: en\nlang: ru\n", "en"},
+		{"repeated lang, first wins, ru first", "lang: ru\nlang: en\n", "ru"},
+		{"no lang", "bogus: 1\n", "ru"},
+		{"empty lang", "lang:\nbogus: 1\n", "ru"},
+		{"null lang", "lang: null\nbogus: 1\n", "ru"},
+		{"list for lang", "lang: [en]\nbogus: 1\n", "ru"},
+		{"section for lang", "lang: {en: 1}\n", "ru"},
+		{"scalar file", "hello\n", "ru"},
+		{"lang after the 100th error", keys("", 100) + "lang: en\n", "ru"},
+		{"lang before the 100th error", keys("", 99) + "lang: en\nlast: 1\n", "en"},
+		{"lang in the first 100 of 150", "lang: en\n" + keys("", 150), "en"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := config.Parse([]byte(tt.data))
+			if err == nil {
+				t.Fatal("Parse() error = nil, want one")
+			}
+			if want := (config.Config{Lang: tt.want}); !reflect.DeepEqual(cfg, want) {
+				t.Errorf("Parse() Config = %+v, want %+v", cfg, want)
+			}
+		})
+	}
+}
+
+// An error of the whole file leaves nothing to read, the Lang included.
+func TestParseWholeIsZero(t *testing.T) {
+	t.Parallel()
+	tests := []struct{ name, data string }{
+		{"syntax", "lang: en\nsync: [\n"},
+		{"tab", "lang: en\nsync:\n\tlang: x\n"},
+		{"undefined anchor", "lang: en\nx: *nope\n"},
+		{"second document", "lang: en\n---\nlang: en\n"},
+		{"second document of another key", "lang: en\n---\nbogus: 1\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := config.Parse([]byte(tt.data))
+			if err == nil {
+				t.Fatal("Parse() error = nil, want one")
+			}
+			if !reflect.DeepEqual(cfg, config.Config{}) {
+				t.Errorf("Parse() Config = %+v, want zero", cfg)
+			}
+		})
+	}
+}
+
+func TestLoadLang(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		path func(t *testing.T) string
+		want config.Config
+	}{
+		{"unknown key", func(t *testing.T) string { return writeFile(t, "lang: en\nbogus: "+marker+"\n") }, config.Config{Lang: "en"}},
+		{"unknown key, no lang", func(t *testing.T) string { return writeFile(t, "bogus: 1\n") }, config.Config{Lang: "ru"}},
+		{"syntax", func(t *testing.T) string { return writeFile(t, "lang: en\nsync: [\n") }, config.Config{}},
+		{"second document", func(t *testing.T) string { return writeFile(t, "lang: en\n---\nlang: en\n") }, config.Config{}},
+		{"too large", func(t *testing.T) string { return writeFile(t, padded(1<<20+1)) }, config.Config{}},
+		{"missing file", func(t *testing.T) string { return filepath.Join(t.TempDir(), "config.yaml") }, config.Config{}},
+		{"directory", func(t *testing.T) string { return t.TempDir() }, config.Config{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := config.Load(tt.path(t))
+			if err == nil {
+				t.Fatal("Load() error = nil, want one")
+			}
+			if !reflect.DeepEqual(cfg, tt.want) {
+				t.Errorf("Load() Config = %+v, want %+v", cfg, tt.want)
 			}
 		})
 	}

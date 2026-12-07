@@ -3,12 +3,14 @@ package main
 import (
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
 	"github.com/Windemiatrix/go-libs/cliout"
+	"github.com/Windemiatrix/photosync/internal/config"
 	"github.com/Windemiatrix/photosync/internal/i18n"
 )
 
@@ -117,6 +119,7 @@ func (v *choice) Type() string       { return v.names }
 // defineFlags serves cobra and the preview alike: both read argv the same way.
 func defineFlags(persistent, local *pflag.FlagSet, c i18n.Catalog) {
 	persistent.BoolP("help", "h", false, c.T("flag.help"))
+	persistent.Var(new(choice), "config", c.T("flag.config"))
 	persistent.Var(&choice{names: "ru|en"}, "lang", c.T("flag.lang"))
 	persistent.Bool("no-color", false, c.T("flag.no_color"))
 	persistent.Var(new(choice), "output", c.T("flag.output"))
@@ -147,11 +150,26 @@ func outputFormat(flags *pflag.FlagSet) (cliout.Format, error) {
 	return format, nil
 }
 
-func language(flags *pflag.FlagSet, getenv func(string) string) (string, error) {
+// configPath returns "" when neither --config nor PHOTOSYNC_CONFIG names the
+// file and home is not absolute: a relative home would read a file of the
+// current directory.
+func configPath(flags *pflag.FlagSet, getenv func(string) string, home string) string {
+	flag, variable := flags.Lookup("config").Value.String(), getenv("PHOTOSYNC_CONFIG")
+	if flag == "" && variable == "" && !filepath.IsAbs(home) {
+		return ""
+	}
+	return config.Path(flag, variable, home)
+}
+
+func language(flags *pflag.FlagSet, getenv func(string) string, path string) (string, error) {
 	lang, source := getenv("PHOTOSYNC_LANG"), "PHOTOSYNC_LANG"
 	if f := flags.Lookup("lang"); f.Changed {
 		lang, source = f.Value.String(), "--lang"
 	} else if lang == "" {
+		// The file is read for the language only: its faults must not fail any command.
+		if cfg, _ := config.Load(path); cfg.Lang == "en" {
+			return "en", nil
+		}
 		return "ru", nil
 	}
 	if lang != "ru" && lang != "en" {

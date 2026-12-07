@@ -9,8 +9,9 @@ photosync синхронизирует медиатеку «Фото» на Mac 
   version     показать версию и параметры сборки
 
 Флаги:
+      --config       путь к файлу конфигурации (иначе PHOTOSYNC_CONFIG)
   -h, --help         показать справку
-      --lang ru|en   язык справки и сообщений (иначе PHOTOSYNC_LANG, затем ru)
+      --lang ru|en   язык интерфейса (иначе PHOTOSYNC_LANG, lang: в файле, ru)
       --no-color     не раскрашивать вывод (так же действует NO_COLOR)
       --output       формат вывода: text (по умолчанию), table, json или yaml
       --version      показать версию (то же, что photosync version)

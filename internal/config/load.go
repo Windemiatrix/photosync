@@ -46,7 +46,13 @@ var kindCodes = map[reflect.Kind]string{
 // of the first 100 faulty keys, in the order of the file, with Code
 // "unknown_key", "duplicate_key", that of a removed key, or, for a value of
 // the wrong kind, "not_integer", "not_boolean", "not_string", "not_list" or
-// "not_section". On an error the Config is zero.
+// "not_section".
+//
+// On an error of the whole file, "syntax" or "multiple_documents", the Config
+// is zero. On an error of keys it is zero except Lang, the value of the key lang
+// as the file has it, the first one if the key repeats; "ru" when the key is
+// left out, is empty, has the wrong kind or comes after the 100th error. Lang
+// is not checked either: the caller must not pass such a Config to Validate.
 func Parse(data []byte) (Config, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	var doc, next yaml.Node
@@ -66,7 +72,7 @@ func Parse(data []byte) (Config, error) {
 		decode(doc.Content[0], reflect.ValueOf(&cfg).Elem(), "", &errs)
 	}
 	if len(errs) > 0 {
-		return Config{}, errors.Join(errs...)
+		return Config{Lang: cfg.Lang}, errors.Join(errs...)
 	}
 	return cfg, nil
 }
@@ -74,7 +80,8 @@ func Parse(data []byte) (Config, error) {
 // Load reads the configuration file at path as Parse does. A file over 1 MiB
 // is one *Error with Code "too_large", whose Value is the limit in bytes; an
 // error to open or read the file is not an *Error but wraps that of package
-// os, such as fs.ErrNotExist.
+// os, such as fs.ErrNotExist. The Config of an error is that of Parse, and zero
+// when the file is too large or cannot be read.
 func Load(path string) (Config, error) {
 	f, err := os.Open(path) //nolint:gosec // G304: the path is the configuration file that the user names
 	if err != nil {

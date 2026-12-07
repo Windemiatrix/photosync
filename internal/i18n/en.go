@@ -211,7 +211,8 @@ var en = map[string]string{
 
 	"flag.help":     "show help",
 	"flag.version":  "show the version (same as photosync version)",
-	"flag.lang":     "help and message language (else PHOTOSYNC_LANG, then ru)",
+	"flag.config":   "path to the configuration file (else PHOTOSYNC_CONFIG)",
+	"flag.lang":     "UI language (else PHOTOSYNC_LANG, lang: in the file, ru)",
 	"flag.no_color": "do not color the output (NO_COLOR does the same)",
 	"flag.output":   "output format: text (default), table, json or yaml",
 
