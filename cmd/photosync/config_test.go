@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -105,6 +106,14 @@ func realDir(t *testing.T) string {
 	return dir
 }
 
+func remoteItem(name, personal string) string {
+	return "  - name: " + name + "\n    type: yandex\n    mode: upload-only\n    targets:\n      personal: " + personal + "\n"
+}
+
+func remotesFile(items ...string) string {
+	return validFile + "remotes:\n" + strings.Join(items, "")
+}
+
 func TestConfigValidate(t *testing.T) {
 	t.Parallel()
 
@@ -128,7 +137,30 @@ func TestConfigValidate(t *testing.T) {
 			{place: "config.yaml:1", code: "syntax"},
 		}},
 		{name: "too large", data: strings.Repeat("#", 1<<20+1), faults: []fault{
-			{place: "config.yaml", code: "too_large", args: []any{ru.Size(1 << 20)}},
+			{place: "config.yaml, " + ru.T("ui.config.whole_file"), code: "too_large", args: []any{ru.Size(1 << 20)}},
+		}},
+		{name: "not a section at the root", data: "text\n", faults: []fault{
+			{place: "config.yaml:1", code: "not_section"},
+		}},
+		{name: "name of the cloud", data: remotesFile(remoteItem("yandex", "Photos/Personal"), remoteItem("second", "Photos//Personal")), faults: []fault{
+			{place: "config.yaml, remotes[1].targets.personal " + ru.T("ui.config.remote_name", "second"), code: "target_invalid", value: "Photos//Personal"},
+		}},
+		{name: "name of the cloud equal to the value", data: remotesFile(remoteItem("Bad Name", "Photos/Personal")), faults: []fault{
+			{place: "config.yaml, remotes[0].name", code: "remote_name_invalid", value: "Bad Name"},
+		}},
+		{name: "empty name of the cloud", data: remotesFile(remoteItem(`""`, "Photos//Personal")), faults: []fault{
+			{place: "config.yaml, remotes[0].name", code: "remote_name_invalid"},
+			{place: "config.yaml, remotes[0].targets.personal", code: "target_invalid", value: "Photos//Personal"},
+		}},
+		{name: "control characters in the name of the cloud", data: remotesFile(remoteItem(yamlEvil("x"), "Photos//Personal")), faults: []fault{
+			{place: "config.yaml, remotes[0].name", code: "remote_name_invalid", value: i18n.Escape(evil + "x")},
+			{place: "config.yaml, remotes[0].targets.personal " + ru.T("ui.config.remote_name", i18n.Escape(evil+"x")), code: "target_invalid", value: "Photos//Personal"},
+		}},
+		{name: "key that looks like a remote with no remotes", data: "remotes[-1]: 1\n", faults: []fault{
+			{place: "config.yaml:1, remotes[-1]", code: "unknown_key"},
+		}},
+		{name: "no name of the cloud in a fault of Parse", data: "remotes:\n  - name: yandex\n    bogus: 1\n", faults: []fault{
+			{place: "config.yaml:3, remotes[0].bogus", code: "unknown_key"},
 		}},
 		{name: "two faults of Parse", data: "bogus: 1\nother: 2\n", faults: []fault{
 			{place: "config.yaml:1, bogus", code: "unknown_key"},
@@ -204,9 +236,35 @@ func TestConfigValidateText(t *testing.T) {
 		{
 			name: "too large",
 			data: strings.Repeat("#", 1<<20+1),
-			stderr: "Ошибка: config.yaml: файл больше 1,0" + nbsp + "МБ, а файл конфигурации занимает килобайты.\n" +
+			stderr: "Ошибка: config.yaml, весь файл: файл больше 1,0" + nbsp + "МБ, а файл конфигурации занимает килобайты.\n" +
 				"  Что делать: проверьте, что --config или PHOTOSYNC_CONFIG указывает на файл конфигурации, а не на другой файл.\n",
 			stdout: "Файл конфигурации %s (задан --config) — ошибок: 1\n",
+		},
+		{
+			name: "syntax",
+			data: "sync: [\n",
+			stderr: "Ошибка: config.yaml:1: файл не читается как YAML.\n" +
+				"  Что делать: ищите ошибку в строке, номер которой стоит после имени файла, или ниже; если номера нет — во всём файле. " +
+				"Частые причины: отступ табуляцией вместо пробелов, нет двоеточия и пробела после ключа, ссылка *name на якорь &name, которого нет.\n",
+			stdout: "Файл конфигурации %s (задан --config) — ошибок: 1\n",
+		},
+		{
+			name: "cloud",
+			data: remotesFile(remoteItem("yandex", "Photos/Personal"), remoteItem("second", "Photos//Personal")),
+			stderr: "Ошибка: config.yaml, remotes[1].targets.personal (облако «second»): путь папки в облаке записан неверно.\n" +
+				"  Что делать: напишите путь через «/», например «Photos/Personal»: без «/» в конце, без двух «/» подряд, " +
+				"без частей «.» и «..» и без невидимых управляющих символов (табуляция, перевод строки); одна «/» — это всё облако, а не папка.\n" +
+				"  Подробности: «Photos//Personal».\n",
+			stdout: "Файл конфигурации %s (задан --config) — ошибок: 1\n",
+		},
+		{
+			name: "cloud en",
+			data: "lang: en\n" + remotesFile(remoteItem("second", "Photos//Personal")),
+			stderr: "Error: config.yaml, remotes[0].targets.personal (cloud “second”): the path of the cloud folder is written wrongly.\n" +
+				"  What to do: write the path with “/”, such as “Photos/Personal”: no “/” at the end, no two “/” in a row, " +
+				"no “.” or “..” parts and no invisible control characters (tab, line break); a single “/” is the whole cloud, not a folder.\n" +
+				"  Details: “Photos//Personal”.\n",
+			stdout: "Configuration file %s (set by --config) — errors: 1\n",
 		},
 		{
 			name: "en",
@@ -230,6 +288,121 @@ func TestConfigValidateText(t *testing.T) {
 				t.Errorf("stdout = %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+// Parse stops at 100 faults, so a file of more keys reports exactly 100: the
+// line about the rest then says "or more". The text shows 20 of them, json all.
+func TestConfigValidateLong(t *testing.T) {
+	t.Parallel()
+
+	ru := i18n.New("ru")
+	for _, n := range []int{20, 21, 99, 100, 150} {
+		total := min(n, 100)
+		var data strings.Builder
+		faults := make([]fault, total)
+		for i := range faults {
+			fmt.Fprintf(&data, "key%03d: 1\n", i+1)
+			faults[i] = fault{place: fmt.Sprintf("config.yaml:%d, key%03d", i+1, i+1), code: "unknown_key"}
+		}
+		for _, format := range []string{"text", "json"} {
+			t.Run(fmt.Sprintf("%d/%s", n, format), func(t *testing.T) {
+				t.Parallel()
+				path := fileWith(data.String())(t)
+				e, stdout, stderr := testEnv([]string{"--output", format, "config", "validate", "--config", path}, nil, false)
+				if code := run(e); code != 1 {
+					t.Errorf("exit code = %d, want 1", code)
+				}
+				want := faultBlocks(t, ru, faults[:min(total, 20)])
+				switch {
+				case total == 100:
+					want += msg(t, ru, "ui.config.more_cap", ru.Num(80)) + "\n"
+				case total > 20:
+					want += msg(t, ru, "ui.config.more", ru.Num(int64(total-20))) + "\n"
+				}
+				if got := stderr.String(); got != want {
+					t.Errorf("stderr = %q, want %q", got, want)
+				}
+				if format == "text" {
+					if got, want := stdout.String(), summary(t, ru, path, "--config", total, 0); got != want {
+						t.Errorf("stdout = %q, want %q", got, want)
+					}
+					return
+				}
+				var doc struct {
+					Errors []json.RawMessage `json:"errors"`
+				}
+				if err := json.Unmarshal(stdout.Bytes(), &doc); err != nil {
+					t.Fatalf("stdout %q: %v", stdout.String(), err)
+				}
+				if len(doc.Errors) != total {
+					t.Errorf("errors in the document = %d, want %d", len(doc.Errors), total)
+				}
+			})
+		}
+	}
+}
+
+// The words as the user reads them, as TestConfigValidateText.
+func TestConfigValidateLongText(t *testing.T) {
+	t.Parallel()
+
+	keys := func(n int) string {
+		var b strings.Builder
+		for i := range n {
+			fmt.Fprintf(&b, "key%03d: 1\n", i+1)
+		}
+		return b.String()
+	}
+	tests := []struct {
+		name, data, lang, last string
+	}{
+		{"21 ru", keys(21), "ru", "Не показано ошибок: 1\n"},
+		{"21 en", "lang: en\n" + keys(21), "en", "Errors not shown: 1\n"},
+		{"150 ru", keys(150), "ru", "Не показано ошибок: 80 или больше\n"},
+		{"150 en", "lang: en\n" + keys(150), "en", "Errors not shown: 80 or more\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e, _, stderr := testEnv([]string{"config", "validate", "--config", fileWith(tt.data)(t)}, nil, false)
+			run(e)
+			got := stderr.String()
+			label := msg(t, i18n.New(tt.lang), "ui.msg.error") + " config.yaml:"
+			if !strings.HasSuffix(got, tt.last) || strings.Count(got, label) != 20 {
+				t.Errorf("stderr = %q, want 20 blocks that start with %q and the last line %q", got, label, tt.last)
+			}
+		})
+	}
+}
+
+func TestUnreadableOtherError(t *testing.T) {
+	t.Parallel()
+
+	err := errors.New("x")
+	if got := unreadable(i18n.New("ru"), "/a/c.yaml", "", err); !errors.Is(got, err) {
+		t.Errorf("unreadable() = %#v, want the error as it is", got)
+	}
+}
+
+// A file that cannot be read is no fault of its keys: the user fixes the path
+// or the right to read it.
+func TestConfigValidateUnreadableText(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	e, stdout, stderr := testEnv([]string{"config", "validate", "--config", dir}, nil, false)
+	if code := run(e); code != 1 {
+		t.Errorf("exit code = %d, want 1", code)
+	}
+	if stdout.Len() != 0 {
+		t.Errorf("stdout = %q, want empty", stdout.String())
+	}
+	want := "Ошибка: файл конфигурации " + dir + " (задан --config) не читается.\n" +
+		"  Что делать: проверьте, что " + dir + " (задан --config) — файл, а не папка, и что у вас есть право его читать.\n" +
+		"  Подробности: "
+	if got := stderr.String(); !strings.HasPrefix(got, want) {
+		t.Errorf("stderr = %q, want it to start with %q", got, want)
 	}
 }
 
@@ -294,7 +467,21 @@ func TestConfigValidateNoFile(t *testing.T) {
 				t.Fatal(err)
 			}
 			return []string{"--config", path}, nil, "", path
-		}, "err.unexpected", "--config"},
+		}, "err.config_file.unreadable", "--config"},
+		{"inside a regular file", func(t *testing.T) ([]string, map[string]string, string, string) {
+			path := filepath.Join(writeConfig(t, filepath.Join(t.TempDir(), "x"+evil), validFile), "config.yaml")
+			return []string{"--config", path}, nil, "", path
+		}, "err.config_file.unreadable", "--config"},
+		{"no right to read", func(t *testing.T) ([]string, map[string]string, string, string) {
+			if os.Geteuid() == 0 {
+				t.Skip("root reads any file")
+			}
+			path := writeConfig(t, filepath.Join(t.TempDir(), "x"+evil+".yaml"), validFile)
+			if err := os.Chmod(path, 0o000); err != nil {
+				t.Fatal(err)
+			}
+			return []string{"--config", path}, nil, "", path
+		}, "err.config_file.unreadable", "--config"},
 	}
 	for _, tt := range tests {
 		for _, format := range []string{"text", "json"} {
@@ -313,7 +500,7 @@ func TestConfigValidateNoFile(t *testing.T) {
 				assertClean(t, got)
 				c := i18n.New("ru")
 				var a []any
-				if tt.key == "err.config_file.missing" {
+				if tt.key == "err.config_file.missing" || tt.key == "err.config_file.unreadable" {
 					a = []any{i18n.Escape(path)}
 					if tt.source != "" {
 						a = []any{msg(t, c, "ui.config.source", i18n.Escape(path), tt.source)}
@@ -323,10 +510,10 @@ func TestConfigValidateNoFile(t *testing.T) {
 				switch {
 				case !ok:
 					t.Errorf("stderr = %q, want it to start with %q", got, errorBlock(t, c, tt.key, a, a))
-				case tt.key == "err.unexpected":
+				case tt.key == "err.config_file.unreadable":
 					label := "  " + msg(t, c, "ui.msg.details") + " "
-					if !strings.HasPrefix(rest, label) || strings.Count(rest, "\n") != 1 || !strings.HasSuffix(rest, "\n") {
-						t.Errorf("stderr after the fix = %q, want one line that starts with %q", rest, label)
+					if !strings.HasPrefix(rest, label) || strings.Count(rest, "\n") != 1 || !strings.HasSuffix(rest, "\n") || !strings.Contains(rest, i18n.Escape(path)) {
+						t.Errorf("stderr after the fix = %q, want one line that starts with %q and names %q", rest, label, i18n.Escape(path))
 					}
 				case rest != "":
 					t.Errorf("stderr = %q, want no more than the block", got)

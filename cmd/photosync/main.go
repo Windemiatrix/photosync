@@ -151,10 +151,12 @@ type versionInfo struct {
 }
 
 // report is the result of config validate: json and yaml print every
-// exported field, so a new field is a new key of the output.
+// exported field, so a new field is a new key of the output. cfg is not
+// exported to keep it out of the output: it names the remotes in the text.
 type report struct {
 	c        i18n.Catalog
 	source   string
+	cfg      config.Config
 	File     string    `json:"file" yaml:"file"`
 	Errors   []finding `json:"errors" yaml:"errors"`
 	Warnings []finding `json:"warnings" yaml:"warnings"`
@@ -231,21 +233,34 @@ func check(c i18n.Catalog, path, source string) (report, error) {
 	}
 	if err != nil {
 		if r.Warnings, err = findings(c, err); err != nil {
-			return report{}, err
+			return report{}, unreadable(c, path, source, err)
 		}
 	}
 	p := realPath(path)
 	for i := range r.Warnings {
 		r.Warnings[i].FixCommand = fixCommand(r.Warnings[i].Code, p)
 	}
-	cfg, err := config.Load(path)
+	r.cfg, err = config.Load(path)
 	if err == nil {
-		err = cfg.Validate()
+		err = r.cfg.Validate()
 	}
 	if err != nil {
-		r.Errors, err = findings(c, err)
+		if r.Errors, err = findings(c, err); err != nil {
+			err = unreadable(c, path, source, err)
+		}
 	}
 	return r, err
+}
+
+// unreadable turns an error of the operating system on the file into a fault
+// of the file: the user fixes the path or the right to read it, not a key. Any
+// other error comes back as it is.
+func unreadable(c i18n.Catalog, path, source string, err error) error {
+	var pe *fs.PathError
+	if !errors.As(err, &pe) {
+		return err
+	}
+	return usageError{key: "err.config_file.unreadable", args: []any{named(c, i18n.Escape(path), source)}, detail: i18n.Escape(err.Error())}
 }
 
 // findings takes the *config.Error of err, one or an errors.Join of them; any
@@ -278,22 +293,63 @@ func findings(c i18n.Catalog, err error) ([]finding, error) {
 	return out, nil
 }
 
+// The text shows 20 blocks, about 60 lines: that much is read on the screen,
+// and the user fixes the file by the first faults and runs the command again.
+// json holds all. 100 is the limit of config.Parse and config.Validate: with
+// that many there may be more.
+const (
+	shownErrors = 20
+	maxErrors   = 100
+)
+
 // print gives the texts to printMessage as they are: printError would pass
 // the arguments of the message to the fix as well.
 func (r report) print(w io.Writer, color bool) {
 	for _, f := range r.Warnings {
 		printMessage(w, r.c, paint(color, "33", r.c.T("ui.msg.warning")), f.Message, f.Fix, f.FixCommand, r.detail(f))
 	}
-	for _, f := range r.Errors {
-		place := i18n.Escape(filepath.Base(r.File))
-		if f.Params.Line > 0 {
-			place += ":" + strconv.Itoa(f.Params.Line)
-		}
-		if f.Params.Key != "" {
-			place += ", " + i18n.Escape(f.Params.Key)
-		}
-		printMessage(w, r.c, paint(color, "31", r.c.T("ui.msg.error")), place+": "+f.Message, f.Fix, "", r.detail(f))
+	for _, f := range r.Errors[:min(len(r.Errors), shownErrors)] {
+		printMessage(w, r.c, paint(color, "31", r.c.T("ui.msg.error")), r.place(f.Params)+": "+f.Message, f.Fix, "", r.detail(f))
 	}
+	if rest := len(r.Errors) - shownErrors; rest > 0 {
+		key := "ui.config.more"
+		if len(r.Errors) == maxErrors {
+			key += "_cap"
+		}
+		_, _ = io.WriteString(w, r.c.T(key, r.c.Num(int64(rest)))+"\n")
+	}
+}
+
+func (r report) place(p params) string {
+	place := i18n.Escape(filepath.Base(r.File))
+	if p.Line > 0 {
+		place += ":" + strconv.Itoa(p.Line)
+	}
+	switch {
+	case p.Key != "":
+		place += ", " + i18n.Escape(p.Key) + r.cloud(p)
+	case p.Line == 0:
+		place += ", " + r.c.T("ui.config.whole_file")
+	}
+	return place
+}
+
+// cloud names the remote of a fault of Validate; Parse leaves only Lang in cfg,
+// so a fault of Parse has none. A wrong name is the faulty value itself, and
+// the place would show it twice; an empty name says nothing.
+func (r report) cloud(p params) string {
+	s, ok := strings.CutPrefix(p.Key, "remotes[")
+	num, _, _ := strings.Cut(s, "]")
+	i, err := strconv.Atoi(num)
+	// i < 0: a key of the file, such as "remotes[-1]", is a fault of Parse with no remotes.
+	if !ok || err != nil || i < 0 || i >= len(r.cfg.Remotes) {
+		return ""
+	}
+	name := r.cfg.Remotes[i].Name
+	if name == "" || name == p.Value {
+		return ""
+	}
+	return " " + r.c.T("ui.config.remote_name", i18n.Escape(name))
 }
 
 func (r report) detail(f finding) string {
