@@ -1,0 +1,10 @@
+sync:
+  policies:
+    conflict: remote_win
+    deletes: quarantine
+remotes:
+  - name: yandex
+    type: yandex
+    mode: upload-only
+    targets:
+      personal: Photos/Personal

@@ -100,7 +100,9 @@ pr-title: ## PR_TITLE follows the title convention (make pr-title PR_TITLE='...'
 ##@ Documentation
 
 # Documents copy their examples from this output, so every new command, flag
-# and error case joins the list.
+# and error case joins the list. The binary runs with an empty environment and
+# a home that does not exist: the output is published, and it must not show the
+# configuration file, the PHOTOSYNC_* variables or the home of the developer.
 .PHONY: help-output
 help-output: ## Print what a user sees from each command, exit codes included
 	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
@@ -108,9 +110,21 @@ help-output: ## Print what a user sees from each command, exit codes included
 	for args in "" "--help" "--lang en --help" "help version" "help verison" \
 		"version" "--version" "version extra" "unknown-command" "verison" \
 		"--lang en unknown-command" "--bogus" "--lang de" \
-		"version --output json" "version --output yaml" "--output xml version"; do \
+		"version --output json" "version --output yaml" "--output xml version" \
+		"config" "config bogus" "config valdate" "help config bogus" \
+		"config validate extra" "config validate" \
+		"--config cmd/photosync/testdata/config/missing.yaml config validate" \
+		"--config cmd/photosync/testdata/config/valid.yaml config validate" \
+		"--config cmd/photosync/testdata/config/valid.yaml config validate --output json" \
+		"--config cmd/photosync/testdata/config/valid.yaml config validate --output yaml" \
+		"--config cmd/photosync/testdata/config/unknown-key.yaml config validate" \
+		"--config cmd/photosync/testdata/config/removed-key.yaml config validate" \
+		"--config cmd/photosync/testdata/config/bad-value.yaml config validate" \
+		"--config cmd/photosync/testdata/config/syntax.yaml config validate" \
+		"--config cmd/photosync/testdata/config/bad-value.yaml config validate --output json" \
+		"--config cmd/photosync/testdata/config/lang-en.yaml version extra"; do \
 		echo "\$$ photosync $$args"; \
-		"$$tmp/photosync" $$args 2>&1; \
+		env -i HOME=/Users/example "$$tmp/photosync" $$args 2>&1; \
 		echo "[exit $$?]"; \
 		echo; \
 	done
