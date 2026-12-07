@@ -7,12 +7,12 @@ import (
 	"github.com/Windemiatrix/photosync/internal/i18n"
 )
 
-// usageError holds values that came from argv or the environment, so args
-// and detail are passed through i18n.Escape before they get here.
+// usageError holds values from argv and the environment, escaped by the code
+// that makes it; the fix shows fixArgs after args.
 type usageError struct {
-	key    string
-	args   []any
-	detail string
+	key           string
+	args, fixArgs []any
+	detail        string
 }
 
 func (e usageError) Error() string { return e.key }
@@ -26,14 +26,8 @@ func printError(w io.Writer, c i18n.Catalog, color bool, err error) {
 	if color {
 		label = "\x1b[31m" + label + "\x1b[0m"
 	}
-	textArgs := ue.args
-	if ue.key == "err.cli.flag" {
-		// Only its fix names the command: Sprintf would append the argument
-		// to the text, which has no verb for it.
-		textArgs = nil
-	}
-	out := c.T("ui.msg.line", label, c.T(ue.key, textArgs...)) + "\n  " +
-		c.T("ui.msg.line", c.T("ui.msg.fix"), c.T(ue.key+".fix", ue.args...)) + "\n"
+	out := c.T("ui.msg.line", label, c.T(ue.key, ue.args...)) + "\n  " +
+		c.T("ui.msg.line", c.T("ui.msg.fix"), c.T(ue.key+".fix", append(ue.args, ue.fixArgs...)...)) + "\n"
 	if ue.detail != "" {
 		out += "  " + c.T("ui.msg.line", c.T("ui.msg.details"), ue.detail) + "\n"
 	}

@@ -12,7 +12,9 @@ import (
 
 func newRoot(c i18n.Catalog, e env) *cobra.Command {
 	ver, rev := resolve(e.version, e.commit, e.info)
-	printVersion := func(cmd *cobra.Command, _ []string) error {
+	versionCmd := command(c, "version", "version")
+	versionCmd.Args = noArgs
+	versionCmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		_, err := fmt.Fprintln(cmd.OutOrStdout(), versionLine(ver, rev, e.info))
 		return err
 	}
@@ -20,52 +22,31 @@ func newRoot(c i18n.Catalog, e env) *cobra.Command {
 	root := command(c, "root", "photosync")
 	root.SilenceErrors, root.SilenceUsage = true, true
 	root.CompletionOptions.DisableDefaultCmd = true
-	// cobra sets its default of 2 only on the way to its own English error;
-	// SuggestionsFor alone takes 0, and the typo in TestUsageErrors is 2 away
-	// from "version".
+	// cobra applies its default of 2 only on the way to its own English error.
 	root.SuggestionsMinimumDistance = 2
-	// cobra reports an unknown command in English and without a type.
-	root.Args = func(cmd *cobra.Command, args []string) error {
-		if len(args) > 0 {
-			return unknownCommand(cmd, args[0])
-		}
-		return nil
-	}
+	root.Args = noArgs
 	root.RunE = func(cmd *cobra.Command, args []string) error {
 		if v, _ := cmd.Flags().GetBool("version"); v {
-			return printVersion(cmd, args)
+			return versionCmd.RunE(cmd, args)
 		}
 		return cmd.Help()
 	}
 	defineFlags(root.PersistentFlags(), root.Flags(), c)
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
-		return usageError{key: "err.cli.flag", args: []any{cmd.CommandPath()}, detail: i18n.Escape(err.Error())}
+		return usageError{key: "err.cli.flag", fixArgs: []any{cmd.CommandPath()}, detail: i18n.Escape(err.Error())}
 	})
 	root.SetHelpFunc(func(cmd *cobra.Command, _ []string) {
 		_, _ = io.WriteString(cmd.OutOrStdout(), helpText(c, cmd))
 	})
 
-	versionCmd := command(c, "version", "version")
-	versionCmd.Args = func(cmd *cobra.Command, args []string) error {
-		if len(args) > 0 {
-			return usageError{key: "err.cli.extra_args", args: []any{cmd.Name(), i18n.Escape(args[0])}}
-		}
-		return nil
-	}
-	versionCmd.RunE = printVersion
-
-	// The help command of cobra answers an unknown command with English text
-	// and code 0.
+	// cobra's own help command answers an unknown command in English, code 0.
 	helpCmd := command(c, "help", "help")
 	helpCmd.RunE = func(_ *cobra.Command, args []string) error {
 		target, rest, _ := root.Find(args)
-		switch {
-		case len(rest) == 0:
-			return target.Help()
-		case target == root:
-			return unknownCommand(root, rest[0])
+		if err := noArgs(target, rest); err != nil {
+			return err
 		}
-		return usageError{key: "err.cli.extra_args", args: []any{target.Name(), i18n.Escape(rest[0])}}
+		return target.Help()
 	}
 	root.SetHelpCommand(helpCmd)
 	root.AddCommand(versionCmd)
@@ -87,11 +68,18 @@ func command(c i18n.Catalog, id, use string) *cobra.Command {
 	}
 }
 
-func unknownCommand(root *cobra.Command, name string) error {
-	if s := root.SuggestionsFor(name); len(s) > 0 {
-		return usageError{key: "err.cli.unknown_command_typo", args: []any{i18n.Escape(name), s[0]}}
+// noArgs replaces cobra's argument checks: their errors are English, untyped.
+func noArgs(cmd *cobra.Command, args []string) error {
+	switch {
+	case len(args) == 0:
+		return nil
+	case !cmd.HasSubCommands():
+		return usageError{key: "err.cli.extra_args", args: []any{cmd.Name(), i18n.Escape(args[0])}}
 	}
-	return usageError{key: "err.cli.unknown_command", args: []any{i18n.Escape(name)}}
+	if s := cmd.SuggestionsFor(args[0]); len(s) > 0 {
+		return usageError{key: "err.cli.unknown_command_typo", args: []any{i18n.Escape(args[0]), s[0]}}
+	}
+	return usageError{key: "err.cli.unknown_command", args: []any{i18n.Escape(args[0])}}
 }
 
 // helpText replaces the templates of cobra, whose headings are English.
@@ -101,8 +89,7 @@ func helpText(c i18n.Catalog, cmd *cobra.Command) string {
 	if cmd.HasAvailableSubCommands() {
 		fmt.Fprintf(&b, "\n%s\n", c.T("help.commands"))
 		for _, sub := range cmd.Commands() {
-			// cobra does not count its help command as available.
-			if sub.IsAvailableCommand() || sub.Name() == "help" {
+			if !sub.Hidden {
 				fmt.Fprintf(&b, "  %-11s %s\n", sub.Name(), sub.Short)
 			}
 		}
