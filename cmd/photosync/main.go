@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/term"
 
+	"github.com/Windemiatrix/go-libs/cliout"
 	"github.com/Windemiatrix/photosync/internal/i18n"
 )
 
@@ -60,7 +61,11 @@ func run(e env) int {
 		return exitCode(err)
 	}
 	c := i18n.New(lang)
-	if err = newRoot(c, e).Execute(); err != nil {
+	format, err := outputFormat(flags)
+	if err == nil {
+		err = newRoot(c, e, format).Execute()
+	}
+	if err != nil {
 		printError(e.stderr, c, color, err)
 	}
 	return exitCode(err)
@@ -102,16 +107,41 @@ func exitCode(err error) int {
 	return 1
 }
 
-func versionLine(ver, rev string, info *debug.BuildInfo) string {
+// versionInfo is the whitelist of what version shows: json and yaml print
+// every field, so a new field here is a new value on screen.
+type versionInfo struct {
+	Version    string `json:"version" yaml:"version"`
+	Commit     string `json:"commit" yaml:"commit"`
+	CommitTime string `json:"commit_time,omitempty" yaml:"commit_time,omitempty"`
+	Go         string `json:"go" yaml:"go"`
+	OS         string `json:"os" yaml:"os"`
+	Arch       string `json:"arch" yaml:"arch"`
+	CGOEnabled string `json:"cgo_enabled,omitempty" yaml:"cgo_enabled,omitempty"`
+}
+
+func newVersion(version, commit string, info *debug.BuildInfo) versionInfo {
+	ver, rev := resolve(version, commit, info)
+	return versionInfo{
+		Version:    ver,
+		Commit:     rev,
+		CommitTime: setting(info, "vcs.time"),
+		Go:         runtime.Version(),
+		OS:         runtime.GOOS,
+		Arch:       runtime.GOARCH,
+		CGOEnabled: setting(info, "CGO_ENABLED"),
+	}
+}
+
+func (v versionInfo) Document() cliout.Document {
 	var when, cgo string
-	if t := setting(info, "vcs.time"); t != "" {
-		when = t + ", "
+	if v.CommitTime != "" {
+		when = v.CommitTime + ", "
 	}
-	if c := setting(info, "CGO_ENABLED"); c != "" {
-		cgo = ", CGO_ENABLED=" + c
+	if v.CGOEnabled != "" {
+		cgo = ", CGO_ENABLED=" + v.CGOEnabled
 	}
-	return "photosync " + ver + " (commit " + rev + ", " + when +
-		runtime.Version() + ", " + runtime.GOOS + "/" + runtime.GOARCH + cgo + ")"
+	return cliout.Document{Title: "photosync " + v.Version + " (commit " + v.Commit + ", " + when +
+		v.Go + ", " + v.OS + "/" + v.Arch + cgo + ")"}
 }
 
 // setting reads one named key: the other settings, -ldflags above all, can

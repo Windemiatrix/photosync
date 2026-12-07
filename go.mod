@@ -5,6 +5,7 @@ go 1.27.0
 toolchain go1.27.2
 
 require (
+	github.com/Windemiatrix/go-libs/cliout v0.1.0
 	github.com/Windemiatrix/go-libs/osxphotos v0.91.2
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.9

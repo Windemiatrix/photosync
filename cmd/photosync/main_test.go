@@ -17,6 +17,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/Windemiatrix/go-libs/cliout"
 	"github.com/Windemiatrix/photosync/internal/config"
 	"github.com/Windemiatrix/photosync/internal/i18n"
 )
@@ -98,6 +99,15 @@ const marker = "not-a-secret-v3r"
 
 var goPart = runtime.Version() + ", " + runtime.GOOS + "/" + runtime.GOARCH
 
+// The expected JSON and YAML are literals, not an encoding of the value: the
+// test must not repeat the code under test.
+var (
+	jsonTail = `  "go": "` + runtime.Version() + `",` + "\n" +
+		`  "os": "` + runtime.GOOS + `",` + "\n" +
+		`  "arch": "` + runtime.GOARCH + `",` + "\n"
+	yamlTail = "go: " + runtime.Version() + "\nos: " + runtime.GOOS + "\narch: " + runtime.GOARCH + "\n"
+)
+
 func buildInfo(settings ...debug.BuildSetting) *debug.BuildInfo {
 	return &debug.BuildInfo{Settings: settings}
 }
@@ -141,8 +151,9 @@ func TestVersionLine(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := versionLine("v1.2.3", "abc123", tt.info); got != tt.want {
-				t.Errorf("versionLine() = %q, want %q", got, tt.want)
+			got := newVersion("v1.2.3", "abc123", tt.info).Document()
+			if want := (cliout.Document{Title: tt.want}); !reflect.DeepEqual(got, want) {
+				t.Errorf("Document() = %#v, want %#v", got, want)
 			}
 		})
 	}
@@ -170,14 +181,72 @@ func TestVersionWhitelist(t *testing.T) {
 			{Key: "vcs", Value: marker},
 		},
 	}
-	want := "photosync v1.0.0 (commit abc123, 2024-05-01T10:00:00Z, " + goPart + ", CGO_ENABLED=1)"
+	line := "photosync v1.0.0 (commit abc123, 2024-05-01T10:00:00Z, " + goPart + ", CGO_ENABLED=1)\n"
+	want := map[cliout.Format]string{
+		cliout.FormatText:  line,
+		cliout.FormatTable: line,
+		cliout.FormatJSON: "{\n" +
+			`  "version": "v1.0.0",` + "\n" +
+			`  "commit": "abc123",` + "\n" +
+			`  "commit_time": "2024-05-01T10:00:00Z",` + "\n" +
+			jsonTail +
+			`  "cgo_enabled": "1"` + "\n}\n",
+		cliout.FormatYAML: "version: v1.0.0\n" +
+			"commit: abc123\n" +
+			`commit_time: "2024-05-01T10:00:00Z"` + "\n" +
+			yamlTail +
+			`cgo_enabled: "1"` + "\n",
+	}
 	// Both orders: a leak that the first or the last match wins must show.
 	for range 2 {
-		ver, rev := resolve("", "", info)
-		if got := versionLine(ver, rev, info); got != want {
-			t.Errorf("version line = %q, want %q", got, want)
+		for format, wantOut := range want {
+			var buf bytes.Buffer
+			if err := cliout.Write(&buf, format, newVersion("", "", info)); err != nil {
+				t.Fatalf("Write(%s) error = %v", format, err)
+			}
+			got := buf.String()
+			if got != wantOut {
+				t.Errorf("%s output = %q, want %q", format, got, wantOut)
+			}
+			if strings.Contains(got, marker) {
+				t.Errorf("%s output = %q, want no %q", format, got, marker)
+			}
 		}
 		slices.Reverse(info.Settings)
+	}
+}
+
+func TestVersionDirtyCommit(t *testing.T) {
+	t.Parallel()
+
+	info := buildInfo(
+		debug.BuildSetting{Key: "vcs.revision", Value: "abc123"},
+		debug.BuildSetting{Key: "vcs.modified", Value: "true"},
+	)
+	want := map[cliout.Format]string{
+		cliout.FormatJSON: `  "commit": "abc123+dirty",` + "\n",
+		cliout.FormatYAML: "\ncommit: abc123+dirty\n",
+	}
+	for format, line := range want {
+		var buf bytes.Buffer
+		if err := cliout.Write(&buf, format, newVersion("v1.0.0", "", info)); err != nil {
+			t.Fatalf("Write(%s) error = %v", format, err)
+		}
+		if got := buf.String(); !strings.Contains(got, line) {
+			t.Errorf("%s output = %q, want it to contain %q", format, got, line)
+		}
+	}
+}
+
+func TestVersionTags(t *testing.T) {
+	t.Parallel()
+
+	typ := reflect.TypeFor[versionInfo]()
+	for i := range typ.NumField() {
+		f := typ.Field(i)
+		if json := f.Tag.Get("json"); json == "" || json != f.Tag.Get("yaml") {
+			t.Errorf("field %s: json tag %q, yaml tag %q; want equal and not empty", f.Name, json, f.Tag.Get("yaml"))
+		}
 	}
 }
 
@@ -261,6 +330,8 @@ func TestHelp(t *testing.T) {
 		{name: "--lang=en", args: []string{"--lang=en", "-h"}, lang: "en"},
 		{name: "help --lang en", args: []string{"help", "--lang", "en"}, lang: "en"},
 		{name: "PHOTOSYNC_LANG", args: []string{"--help"}, vars: map[string]string{"PHOTOSYNC_LANG": "en"}, lang: "en"},
+		{name: "--output json", args: []string{"--output", "json"}, lang: "ru"},
+		{name: "--output json --help", args: []string{"--output", "json", "--help"}, lang: "ru"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -290,14 +361,16 @@ var versionHelp = map[string]string{
 		"Флаги для всех команд:\n" +
 		"  -h, --help         показать справку\n" +
 		"      --lang ru|en   язык справки и сообщений (иначе PHOTOSYNC_LANG, затем ru)\n" +
-		"      --no-color     не раскрашивать вывод (так же действует NO_COLOR)\n",
+		"      --no-color     не раскрашивать вывод (так же действует NO_COLOR)\n" +
+		"      --output       формат вывода: text (по умолчанию), table, json или yaml\n",
 	"en": "Prints the photosync version, commit, Go version, system and\n" +
 		"architecture on one line. Attach this line to a bug report.\n\n" +
 		"Usage:\n  photosync version [flags]\n\n" +
 		"Flags for all commands:\n" +
 		"  -h, --help         show help\n" +
 		"      --lang ru|en   help and message language (else PHOTOSYNC_LANG, then ru)\n" +
-		"      --no-color     do not color the output (NO_COLOR does the same)\n",
+		"      --no-color     do not color the output (NO_COLOR does the same)\n" +
+		"      --output       output format: text (default), table, json or yaml\n",
 }
 
 func TestVersionHelp(t *testing.T) {
@@ -310,6 +383,7 @@ func TestVersionHelp(t *testing.T) {
 		{[]string{"help", "version"}, "ru"},
 		{[]string{"version", "-h"}, "ru"},
 		{[]string{"version", "--lang", "en", "--help"}, "en"},
+		{[]string{"help", "--output", "yaml", "version"}, "ru"},
 	}
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
@@ -380,6 +454,52 @@ func TestLanguage(t *testing.T) {
 	}
 }
 
+func outputErr(value string) usageError {
+	return usageError{key: "err.cli.output_format", args: []any{value, "--output"}}
+}
+
+func TestOutputFormat(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		args    []string
+		want    cliout.Format
+		wantErr usageError
+	}{
+		{name: "nothing", want: cliout.FormatText},
+		{name: "json", args: []string{"--output", "json"}, want: cliout.FormatJSON},
+		{name: "yaml with =", args: []string{"--output=yaml"}, want: cliout.FormatYAML},
+		{name: "table after the command", args: []string{"version", "--output", "table"}, want: cliout.FormatTable},
+		{name: "json before the command", args: []string{"--output", "json", "version"}, want: cliout.FormatJSON},
+		{name: "text", args: []string{"--output", "text"}, want: cliout.FormatText},
+		{name: "the last one wins", args: []string{"--output", "yaml", "--output", "json"}, want: cliout.FormatJSON},
+		{name: "not a flag after --", args: []string{"version", "--", "--output", "json"}, want: cliout.FormatText},
+		// cobra reports the flag.
+		{name: "flag without a value", args: []string{"--output"}, want: cliout.FormatText},
+		{name: "unknown format", args: []string{"--output", "xml"}, wantErr: outputErr("xml")},
+		{name: "upper case", args: []string{"--output", "JSON"}, wantErr: outputErr("JSON")},
+		{name: "empty value", args: []string{"--output="}, wantErr: outputErr("")},
+		{name: "control characters", args: []string{"--output", evil}, wantErr: outputErr(i18n.Escape(evil))},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := outputFormat(previewFlags(tt.args))
+			if tt.wantErr.key != "" {
+				var ue usageError
+				if !errors.As(err, &ue) || !reflect.DeepEqual(ue, tt.wantErr) {
+					t.Errorf("outputFormat(%q) error = %#v, want %#v", tt.args, err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || got != tt.want {
+				t.Errorf("outputFormat(%q) = %q, %v; want %q, nil", tt.args, got, err, tt.want)
+			}
+		})
+	}
+}
+
 func TestUsageErrors(t *testing.T) {
 	t.Parallel()
 
@@ -413,6 +533,16 @@ func TestUsageErrors(t *testing.T) {
 		{name: "control characters in a flag", args: []string{"--bo" + evil + "gus"}, key: "err.cli.flag", fixArgs: []any{"photosync"}, detail: "unknown flag: --bo" + i18n.Escape(evil) + "gus"},
 		{name: "control characters in the flag value", args: []string{"--lang", evil}, key: "err.cli.lang_invalid", kargs: []any{i18n.Escape(evil), "--lang"}},
 		{name: "control characters in the variable", vars: map[string]string{"PHOTOSYNC_LANG": evil}, key: "err.cli.lang_invalid", kargs: []any{i18n.Escape(evil), "PHOTOSYNC_LANG"}},
+		{name: "unknown format before the command", args: []string{"--output", "xml", "version"}, key: "err.cli.output_format", kargs: []any{"xml", "--output"}},
+		{name: "unknown format after the command", args: []string{"version", "--output", "xml"}, key: "err.cli.output_format", kargs: []any{"xml", "--output"}},
+		{name: "unknown format without a command", args: []string{"--output", "xml"}, key: "err.cli.output_format", kargs: []any{"xml", "--output"}},
+		{name: "unknown format with --help", args: []string{"--output", "xml", "--help"}, key: "err.cli.output_format", kargs: []any{"xml", "--output"}},
+		{name: "unknown format in English", args: []string{"--lang", "en", "--output", "xml"}, lang: "en", key: "err.cli.output_format", kargs: []any{"xml", "--output"}},
+		{name: "control characters in the format", args: []string{"--output", evil}, key: "err.cli.output_format", kargs: []any{i18n.Escape(evil), "--output"}},
+		{name: "invalid UTF-8 in the format", args: []string{"--output", lone}, key: "err.cli.output_format", kargs: []any{i18n.Escape(lone), "--output"}},
+		{name: "format without a value", args: []string{"version", "--output"}, key: "err.cli.flag", fixArgs: []any{"photosync version"}, anyDetail: true},
+		{name: "unknown command with a format", args: []string{"--output", "json", "unknown-command"}, key: "err.cli.unknown_command", kargs: []any{"unknown-command"}},
+		{name: "unknown language and format", args: []string{"--lang", "de", "--output", "xml"}, key: "err.cli.lang_invalid", kargs: []any{"de", "--lang"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -475,6 +605,18 @@ func TestUsageErrorText(t *testing.T) {
 			want: "Error: a flag is unknown or its value does not fit.\n" +
 				"  What to do: check the flags against the help: photosync --help.\n" +
 				"  Details: unknown flag: --bogus.\n",
+		},
+		{
+			name: "unknown format, ru",
+			args: []string{"--output", "xml", "version"},
+			want: "Ошибка: формат «xml» в --output неизвестен.\n" +
+				"  Что делать: укажите в --output «text», «table», «json» или «yaml».\n",
+		},
+		{
+			name: "unknown format, en",
+			args: []string{"--lang", "en", "version", "--output", "xml"},
+			want: "Error: the format “xml” in --output is unknown.\n" +
+				"  What to do: set --output to “text”, “table”, “json” or “yaml”.\n",
 		},
 		{
 			name: "unknown language, in both",
@@ -568,16 +710,37 @@ func TestExitCode(t *testing.T) {
 func TestVersionCommand(t *testing.T) {
 	t.Parallel()
 
-	want := "photosync v1.2.3 (commit abc123, " + goPart + ", CGO_ENABLED=1)\n"
-	for _, args := range [][]string{{"version"}, {"--version"}} {
-		t.Run(args[0], func(t *testing.T) {
+	line := "photosync v1.2.3 (commit abc123, " + goPart + ", CGO_ENABLED=1)\n"
+	// The test env has no vcs.time: the key is left out.
+	jsonOut := "{\n" +
+		`  "version": "v1.2.3",` + "\n" +
+		`  "commit": "abc123",` + "\n" +
+		jsonTail +
+		`  "cgo_enabled": "1"` + "\n}\n"
+	yamlOut := "version: v1.2.3\ncommit: abc123\n" + yamlTail + `cgo_enabled: "1"` + "\n"
+	tests := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"version"}, line},
+		{[]string{"--version"}, line},
+		{[]string{"version", "--output", "text"}, line},
+		{[]string{"version", "--output", "table"}, line},
+		{[]string{"--output=table", "--version"}, line},
+		{[]string{"--output", "json", "version"}, jsonOut},
+		{[]string{"--version", "--output", "json"}, jsonOut},
+		{[]string{"version", "--output", "json", "--lang", "en"}, jsonOut},
+		{[]string{"version", "--output=yaml"}, yamlOut},
+	}
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
 			t.Parallel()
-			e, stdout, stderr := testEnv(args, colorTerm, true)
+			e, stdout, stderr := testEnv(tt.args, colorTerm, true)
 			if code := run(e); code != 0 {
 				t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr.String())
 			}
-			if got := stdout.String(); got != want {
-				t.Errorf("stdout = %q, want %q", got, want)
+			if got := stdout.String(); got != tt.want {
+				t.Errorf("stdout = %q, want %q", got, tt.want)
 			}
 			if stderr.Len() != 0 {
 				t.Errorf("stderr = %q, want empty", stderr.String())

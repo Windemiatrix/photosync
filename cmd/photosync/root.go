@@ -8,16 +8,15 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/Windemiatrix/go-libs/cliout"
 	"github.com/Windemiatrix/photosync/internal/i18n"
 )
 
-func newRoot(c i18n.Catalog, e env) *cobra.Command {
-	ver, rev := resolve(e.version, e.commit, e.info)
+func newRoot(c i18n.Catalog, e env, format cliout.Format) *cobra.Command {
 	versionCmd := command(c, "version", "version")
 	versionCmd.Args = noArgs
 	versionCmd.RunE = func(cmd *cobra.Command, _ []string) error {
-		_, err := fmt.Fprintln(cmd.OutOrStdout(), versionLine(ver, rev, e.info))
-		return err
+		return cliout.Write(cmd.OutOrStdout(), format, newVersion(e.version, e.commit, e.info))
 	}
 
 	root := command(c, "root", "photosync")
@@ -107,18 +106,20 @@ func helpText(c i18n.Catalog, cmd *cobra.Command) string {
 	return b.String()
 }
 
-// langValue names its values in the help in place of the type "string".
-type langValue string
+// choice names its values in the help in place of the type "string"; with no
+// names the help shows no placeholder.
+type choice struct{ value, names string }
 
-func (v *langValue) String() string     { return string(*v) }
-func (v *langValue) Set(s string) error { *v = langValue(s); return nil }
-func (*langValue) Type() string         { return "ru|en" }
+func (v *choice) String() string     { return v.value }
+func (v *choice) Set(s string) error { v.value = s; return nil }
+func (v *choice) Type() string       { return v.names }
 
 // defineFlags serves cobra and the preview alike: both read argv the same way.
 func defineFlags(persistent, local *pflag.FlagSet, c i18n.Catalog) {
 	persistent.BoolP("help", "h", false, c.T("flag.help"))
-	persistent.Var(new(langValue), "lang", c.T("flag.lang"))
+	persistent.Var(&choice{names: "ru|en"}, "lang", c.T("flag.lang"))
 	persistent.Bool("no-color", false, c.T("flag.no_color"))
+	persistent.Var(new(choice), "output", c.T("flag.output"))
 	local.Bool("version", false, c.T("flag.version"))
 }
 
@@ -130,6 +131,20 @@ func previewFlags(args []string) *pflag.FlagSet {
 	defineFlags(flags, flags, i18n.Catalog{})
 	_ = flags.Parse(args) // cobra reports the same error with its command
 	return flags
+}
+
+// outputFormat checks --output before cobra, as language checks --lang: a
+// wrong value fails any command, help included.
+func outputFormat(flags *pflag.FlagSet) (cliout.Format, error) {
+	f := flags.Lookup("output")
+	if !f.Changed {
+		return cliout.FormatText, nil
+	}
+	format, err := cliout.ParseFormat(f.Value.String())
+	if err != nil {
+		return "", usageError{key: "err.cli.output_format", args: []any{i18n.Escape(f.Value.String()), "--output"}}
+	}
+	return format, nil
 }
 
 func language(flags *pflag.FlagSet, getenv func(string) string) (string, error) {

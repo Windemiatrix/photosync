@@ -213,6 +213,7 @@ var en = map[string]string{
 	"flag.version":  "show the version (same as photosync version)",
 	"flag.lang":     "help and message language (else PHOTOSYNC_LANG, then ru)",
 	"flag.no_color": "do not color the output (NO_COLOR does the same)",
+	"flag.output":   "output format: text (default), table, json or yaml",
 
 	"err.cli.unknown_command":     "this version has no command “%[1]s”",
 	"err.cli.unknown_command.fix": "compare “%[1]s” with the list of commands: photosync --help",
@@ -228,6 +229,9 @@ var en = map[string]string{
 
 	"err.cli.lang_invalid":     "the language “%[1]s” in %[2]s is unknown",
 	"err.cli.lang_invalid.fix": "set %[2]s to “ru” or “en”",
+
+	"err.cli.output_format":     "the format “%[1]s” in %[2]s is unknown",
+	"err.cli.output_format.fix": "set %[2]s to “text”, “table”, “json” or “yaml”",
 
 	"err.unexpected":     "the command could not finish",
 	"err.unexpected.fix": "run the command again; if the error stays, open an issue at github.com/Windemiatrix/photosync/issues with the output of photosync version and the “Details” line",
