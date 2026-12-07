@@ -191,9 +191,9 @@ photosync no longer takes these keys. Each one gives an error with a hint:
 
 ## Checking the file
 
-`photosync config validate` checks the file in two stages: first the YAML and the key names, then the values. Value errors show only once the first stage passes. So a new batch of errors may come after your fixes. One run shows at most 100 errors. Exit code 0 means no errors. Exit code 1 means errors in the file, a missing or unreadable file, or a mistyped command. Permission warnings also go to stderr, before the errors, and do not change the exit code.
+`photosync config validate` checks the file in two stages: first the YAML and the key names, then the values. Value errors show only once the first stage passes. So a new batch of errors may come after your fixes. The command finds up to 100 errors. As text it shows the first 20, then the line “Errors not shown: N”. The line “Errors not shown: N or more” means there may be more than 100 errors. JSON and YAML hold every error found. Exit code 0 means no errors. Exit code 1 means errors in the file, a missing or unreadable file, or a mistyped command. Permission warnings also go to stderr, before the errors, and do not change the exit code.
 
-Each error is a block of lines “Error”, “What to do” and sometimes “Details” with the value from the file. Blocks go to stderr, the summary line to stdout. The place of an error is the file name, the line number and the key; value errors have no line number. The examples use files from the test folder of the repository; you will see the path to your file. The summary marks a path from `--config` or `PHOTOSYNC_CONFIG` with “(set by …)”. Below are a file with no errors (code 0), an unknown key (code 1) and a file others can change (code 0). The last one shows `<path to the file>` instead of the temporary path of the test:
+Each error is a block of lines “Error”, “What to do” and sometimes “Details” with the value from the file. Blocks go to stderr, the summary line to stdout. The place of an error is the file name, the line number and the key; value errors have no line number. A value error of a cloud has “(cloud “name”)” after the key. An error of the whole file without a line number has “the whole file” instead of the key. The examples use files from the test folder of the repository; you will see the path to your file. The summary marks a path from `--config` or `PHOTOSYNC_CONFIG` with “(set by …)”. Below are a file with no errors (code 0), an unknown key (code 1) and a file others can change (code 0). The last one shows `<path to the file>` instead of the temporary path of the test:
 
 ```text
 $ photosync --lang en --config cmd/photosync/testdata/config/valid.yaml config validate
@@ -210,7 +210,7 @@ Warning: other users of this Mac can change the configuration file, and it decid
 Configuration file <path to the file> (set by --config) — no errors, warnings: 1
 ```
 
-No file at the default path, code 1. Here `/Users/example` is the home folder; yours will differ:
+When the file is missing or cannot be read (no right to read it, or a folder at the path), the command says so in stderr with a hint; code 1. The example is a missing file at the default path. Here `/Users/example` is the home folder; yours will differ:
 
 ```text
 $ photosync --lang en config validate
