@@ -12,6 +12,7 @@ Flags:
   -h, --help         show help
       --lang ru|en   help and message language (else PHOTOSYNC_LANG, then ru)
       --no-color     do not color the output (NO_COLOR does the same)
+      --output       output format: text (default), table, json or yaml
       --version      show the version (same as photosync version)
 
 Help for a command: photosync help <command>

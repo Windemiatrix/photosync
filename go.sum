@@ -1,3 +1,5 @@
+github.com/Windemiatrix/go-libs/cliout v0.1.0 h1:tQlvEEv0xuLmffBsXsauZQE50vzQWtfZcKJdMtvu4ik=
+github.com/Windemiatrix/go-libs/cliout v0.1.0/go.mod h1:LhRKAtc+B6ELQ8LwK37VrsI9aCqhRZzTGeB0Ly8EAtA=
 github.com/Windemiatrix/go-libs/osxphotos v0.91.2 h1:zNiZK0UQTEA+C+TAhISLhsIBCvD/OEJJ0xg2psCUqnU=
 github.com/Windemiatrix/go-libs/osxphotos v0.91.2/go.mod h1:YOUqWB3Om2usnp/t7qGM/Ik5sLdrXRlASJVToaWv6iM=
 github.com/cpuguy83/go-md2man/v2 v2.0.6/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6NIQQ7OS05n1F4g=

@@ -12,6 +12,7 @@ photosync синхронизирует медиатеку «Фото» на Mac 
   -h, --help         показать справку
       --lang ru|en   язык справки и сообщений (иначе PHOTOSYNC_LANG, затем ru)
       --no-color     не раскрашивать вывод (так же действует NO_COLOR)
+      --output       формат вывода: text (по умолчанию), table, json или yaml
       --version      показать версию (то же, что photosync version)
 
 Справка о команде: photosync help <команда>

@@ -96,6 +96,14 @@ linters:
             - {pkg: github.com/spf13/cobra, desc: "only cmd/photosync reads the command line"}
             - {pkg: github.com/spf13/pflag, desc: "only cmd/photosync reads the command line"}
             - {pkg: golang.org/x/term, desc: "only cmd/photosync asks whether a stream is a terminal; the others get the answer"}
+        cliout:
+          list-mode: lax
+          files:
+            - "$all"
+            - "!**/cmd/photosync/**"
+            - "!**/internal/report/**"
+          deny:
+            - {pkg: github.com/Windemiatrix/go-libs/cliout, desc: "only cmd/photosync and internal/report write a command result"}
         outer:
           list-mode: lax
           files:
