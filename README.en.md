@@ -12,7 +12,7 @@ For people who keep their photos in Photos on a Mac (iCloud Photos included) and
 
 ## Status
 
-**Work in progress, not usable yet.** There is no sync, and the tool does not touch your photos. `v0.x` releases come out automatically after every merge, but they hold only a skeleton: help (`photosync --help`) and the `photosync version` command. Attach the line it prints to any error report. Everything below describes the intended behavior.
+**Work in progress, not usable yet.** There is no sync, and the tool does not touch your photos. `v0.x` releases come out automatically after every merge. For now they hold only a skeleton: help (`photosync --help`), the `photosync version` command and the configuration file check `photosync config validate`. Attach the line `photosync version` prints to any error report. [docs/config.en.md](docs/config.en.md) describes the keys of the configuration file and how to check it. Everything below describes the intended behavior.
 
 Already in place:
 - research into the behavior of macOS, Photos and Yandex Disk, on which the design is built;
@@ -34,7 +34,7 @@ Questions and ideas go to [Discussions](https://github.com/Windemiatrix/photosyn
 - **Originals are synchronized**, Live Photos and RAW pairs included.
 - **Disk access and privacy.** The tool never sees your Yandex password: you sign in with a code at https://ya.ru/device. The app gets permission to read and write files on your Disk (`cloud_api:disk.read`, `cloud_api:disk.write`). Network access goes only to the Yandex Disk API, its file-transfer hosts and Yandex sign-in: no telemetry, update checks or crash reports. The token is a `0600` file in `~/.config/photosync/tokens/`; programs running under your account can read it. Revoke access with `photosync remote logout <name>` or in Yandex ID settings.
 - **Open source (MIT).** Test data is anonymized and checked by a leak scanner; tests that modify Photos run only under a separate macOS test account.
-- A repeated run with no changes does nothing; one Mac per cloud; the interface is in Russian and English: choose the language with the `--lang en` flag or the `PHOTOSYNC_LANG=en` variable; Russian is the default.
+- A repeated run with no changes does nothing; one Mac per cloud; the interface is in Russian and English: choose the language with the `--lang en` flag, the `PHOTOSYNC_LANG=en` variable or the `lang: en` key in the configuration file (in this order); Russian is the default.
 
 Details: [Data-loss protection](docs/architecture.en.md#5-protection-against-data-loss).
 
@@ -96,7 +96,7 @@ New macOS versions are supported once verified on them.
 
 ## Installation
 
-There is no working version yet, so there is no point installing the `v0.x` releases. Every release is one archive for Macs (Apple Silicon and Intel); installation and verification (the checksum and `gh attestation verify`, the proof that the archive was built from this repository) are in the release notes.
+There is no sync yet, but the `v0.x` releases already run the configuration file check `photosync config validate` ([docs/config.en.md](docs/config.en.md)). Every release is one archive for Macs (Apple Silicon and Intel) on the [releases page](https://github.com/Windemiatrix/photosync/releases). The release notes describe how to download, verify and install the archive: see “How to verify and run” at the top of the [latest release](https://github.com/Windemiatrix/photosync/releases/latest). Verification is the checksum and `gh attestation verify`, the proof that the archive was built from this repository.
 
 Updates are manual too: the tool does not go online for updates by itself. How to remove the tool and its data: [docs/architecture.en.md](docs/architecture.en.md#9-installation-and-updates).
 

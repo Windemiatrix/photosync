@@ -5,6 +5,7 @@ Usage:
   photosync <command> [flags]
 
 Commands:
+  config      work with the configuration file
   help        show help for a command
   version     show the version and build settings
 

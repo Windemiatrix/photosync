@@ -17,7 +17,7 @@ var en = map[string]string{
 	"err.config.conflict_invalid.fix": "write “remote_wins”, “icloud_wins”, “ask” or “skip”",
 
 	"err.config.deletes_invalid":     "it is not chosen, or unknown, what to do with an item deleted on one side",
-	"err.config.deletes_invalid.fix": "write “quarantine”, “none” or “propagate” (docs/config.md explains each), or set it for one run with --deletes",
+	"err.config.deletes_invalid.fix": "write “quarantine”, “none” or “propagate” (docs/config.md explains each)",
 
 	"err.config.derived_copy_invalid":     "there is no such policy for a copy of a shot in the cloud, such as a JPEG made from a RAW",
 	"err.config.derived_copy_invalid.fix": "write “replace_with_original”, “keep_both” or “keep_remote”",
@@ -207,7 +207,7 @@ var en = map[string]string{
 	"help.commands":     "Commands:",
 	"help.flags":        "Flags:",
 	"help.global_flags": "Flags for all commands:",
-	"help.more":         "Help for a command: photosync help <command>",
+	"help.more":         "Help for a command: photosync help %[1]s<command>",
 
 	"flag.help":     "show help",
 	"flag.version":  "show the version (same as photosync version)",
@@ -217,7 +217,7 @@ var en = map[string]string{
 	"flag.output":   "output format: text (default), table, json or yaml",
 
 	"err.cli.unknown_command":     "this version has no command “%[1]s”",
-	"err.cli.unknown_command.fix": "compare “%[1]s” with the list of commands: photosync --help",
+	"err.cli.unknown_command.fix": "compare “%[1]s” with the list of commands: %[2]s --help",
 
 	"err.cli.unknown_command_typo":     "this version has no command “%[1]s”",
 	"err.cli.unknown_command_typo.fix": "you probably meant photosync %[2]s",

@@ -14,7 +14,7 @@ import (
 	"github.com/Windemiatrix/photosync/internal/i18n"
 )
 
-func newRoot(c i18n.Catalog, e env, format cliout.Format) *cobra.Command {
+func newRoot(c i18n.Catalog, e env, format cliout.Format, color bool, path string) *cobra.Command {
 	versionCmd := command(c, "version", "version")
 	versionCmd.Args = noArgs
 	versionCmd.RunE = func(cmd *cobra.Command, _ []string) error {
@@ -24,8 +24,6 @@ func newRoot(c i18n.Catalog, e env, format cliout.Format) *cobra.Command {
 	root := command(c, "root", "photosync")
 	root.SilenceErrors, root.SilenceUsage = true, true
 	root.CompletionOptions.DisableDefaultCmd = true
-	// cobra applies its default of 2 only on the way to its own English error.
-	root.SuggestionsMinimumDistance = 2
 	root.Args = noArgs
 	root.RunE = func(cmd *cobra.Command, args []string) error {
 		if v, _ := cmd.Flags().GetBool("version"); v {
@@ -51,13 +49,37 @@ func newRoot(c i18n.Catalog, e env, format cliout.Format) *cobra.Command {
 		return target.Help()
 	}
 	root.SetHelpCommand(helpCmd)
-	root.AddCommand(versionCmd)
+	root.AddCommand(versionCmd, newConfig(c, format, color, path))
 
 	// With nil args cobra reads os.Args.
 	root.SetArgs(append([]string{}, e.args...))
 	root.SetOut(e.stdout)
 	root.SetErr(e.stderr)
 	return root
+}
+
+func newConfig(c i18n.Catalog, format cliout.Format, color bool, path string) *cobra.Command {
+	validate := command(c, "config.validate", "validate")
+	validate.Args = noArgs
+	validate.RunE = func(cmd *cobra.Command, _ []string) error {
+		r, err := check(c, path)
+		if err != nil {
+			return err
+		}
+		r.print(cmd.ErrOrStderr(), color)
+		err = cliout.Write(cmd.OutOrStdout(), format, r)
+		if err == nil && len(r.Errors) > 0 {
+			err = errShown
+		}
+		return err
+	}
+
+	group := command(c, "config", "config")
+	group.Args = noArgs
+	// Without RunE cobra answers any arguments with the help and code 0.
+	group.RunE = func(cmd *cobra.Command, _ []string) error { return cmd.Help() }
+	group.AddCommand(validate)
+	return group
 }
 
 func command(c i18n.Catalog, id, use string) *cobra.Command {
@@ -67,7 +89,15 @@ func command(c i18n.Catalog, id, use string) *cobra.Command {
 		Short:       c.T(key + ".short"),
 		Long:        c.T(key + ".long"),
 		Annotations: map[string]string{"usage": c.T(key + ".usage")},
+		// cobra applies its default of 2 only on the way to its own English error.
+		SuggestionsMinimumDistance: 2,
 	}
+}
+
+// sub is the path of cmd after the root and a space, "" for the root itself:
+// hints name a command as "photosync <sub>".
+func sub(cmd *cobra.Command) string {
+	return strings.TrimPrefix(cmd.CommandPath()+" ", cmd.Root().Name()+" ")
 }
 
 // noArgs replaces cobra's argument checks: their errors are English, untyped.
@@ -76,12 +106,12 @@ func noArgs(cmd *cobra.Command, args []string) error {
 	case len(args) == 0:
 		return nil
 	case !cmd.HasSubCommands():
-		return usageError{key: "err.cli.extra_args", args: []any{cmd.Name(), i18n.Escape(args[0])}}
+		return usageError{key: "err.cli.extra_args", args: []any{strings.TrimSpace(sub(cmd)), i18n.Escape(args[0])}}
 	}
 	if s := cmd.SuggestionsFor(args[0]); len(s) > 0 {
-		return usageError{key: "err.cli.unknown_command_typo", args: []any{i18n.Escape(args[0]), s[0]}}
+		return usageError{key: "err.cli.unknown_command_typo", args: []any{i18n.Escape(args[0]), sub(cmd) + s[0]}}
 	}
-	return usageError{key: "err.cli.unknown_command", args: []any{i18n.Escape(args[0])}}
+	return usageError{key: "err.cli.unknown_command", args: []any{i18n.Escape(args[0]), cmd.CommandPath()}}
 }
 
 // helpText replaces the templates of cobra, whose headings are English.
@@ -103,7 +133,7 @@ func helpText(c i18n.Catalog, cmd *cobra.Command) string {
 		fmt.Fprintf(&b, "\n%s\n%s", c.T("help.global_flags"), cmd.InheritedFlags().FlagUsages())
 	}
 	if cmd.HasAvailableSubCommands() {
-		fmt.Fprintf(&b, "\n%s\n", c.T("help.more"))
+		fmt.Fprintf(&b, "\n%s\n", c.T("help.more", sub(cmd)))
 	}
 	return b.String()
 }
