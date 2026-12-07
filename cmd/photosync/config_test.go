@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Windemiatrix/go-libs/cliout"
 	"github.com/Windemiatrix/photosync/internal/i18n"
 )
 
@@ -49,12 +51,58 @@ func faultBlocks(t *testing.T, c i18n.Catalog, faults []fault) string {
 	return b.String()
 }
 
-func summary(t *testing.T, c i18n.Catalog, path string, faults int) string {
+func summary(t *testing.T, c i18n.Catalog, path, source string, faults, warnings int) string {
 	t.Helper()
-	if faults == 0 {
-		return msg(t, c, "ui.config.ok", path) + "\n"
+	if source != "" {
+		path = msg(t, c, "ui.config.source", path, source)
 	}
-	return msg(t, c, "ui.config.failed", path, c.Num(int64(faults))) + "\n"
+	n, w := c.Num(int64(faults)), c.Num(int64(warnings))
+	switch {
+	case faults == 0 && warnings == 0:
+		return msg(t, c, "ui.config.ok", path) + "\n"
+	case warnings == 0:
+		return msg(t, c, "ui.config.failed", path, n) + "\n"
+	case faults == 0:
+		return msg(t, c, "ui.config.ok_warnings", path, w) + "\n"
+	}
+	return msg(t, c, "ui.config.failed_warnings", path, n, w) + "\n"
+}
+
+// warningBlock takes the label as printed: colored or not, the test tells.
+func warningBlock(t *testing.T, c i18n.Catalog, label, code, command, value string) string {
+	t.Helper()
+	key := "err.config." + code
+	s := msg(t, c, "ui.msg.line", label, msg(t, c, key)) + "\n  " +
+		msg(t, c, "ui.msg.line", msg(t, c, "ui.msg.fix"), msg(t, c, key+".fix")) + "\n"
+	if command != "" {
+		s += "    " + command + "\n"
+	}
+	if value != "" {
+		s += "  " + msg(t, c, "ui.msg.line", msg(t, c, "ui.msg.details"), msg(t, c, "ui.config.value", value)) + "\n"
+	}
+	return s
+}
+
+// wideFile writes a file that the group and other users may change: git keeps
+// no file modes, and the umask would narrow the mode given to WriteFile.
+func wideFile(t *testing.T, path, data string) string {
+	t.Helper()
+	writeConfig(t, path, data)
+	if err := os.Chmod(path, 0o666); err != nil { //nolint:gosec // G302: the wide mode is the input under test
+		t.Fatal(err)
+	}
+	return path
+}
+
+// realDir is t.TempDir with symbolic links resolved: on macOS it lies under
+// /var, a link to /private/var, and the command names the resolved file.
+func realDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
 
 func TestConfigValidate(t *testing.T) {
@@ -123,7 +171,7 @@ func TestConfigValidate(t *testing.T) {
 					return
 				}
 				// cliout escapes the summary line itself.
-				if got, want := stdout.String(), summary(t, c, i18n.Escape(path), len(tt.faults)); got != want {
+				if got, want := stdout.String(), summary(t, c, i18n.Escape(path), "--config", len(tt.faults), 0); got != want {
 					t.Errorf("stdout = %q, want %q", got, want)
 				}
 			})
@@ -143,7 +191,7 @@ func TestConfigValidateText(t *testing.T) {
 			data: "sync:\n  polices: {}\n",
 			stderr: "Ошибка: config.yaml:2, sync.polices: такого ключа нет в этой версии.\n" +
 				"  Что делать: проверьте написание по docs/config.md или удалите строку.\n",
-			stdout: "Файл конфигурации %s — ошибок: 1\n",
+			stdout: "Файл конфигурации %s (задан --config) — ошибок: 1\n",
 		},
 		{
 			name: "value",
@@ -151,23 +199,23 @@ func TestConfigValidateText(t *testing.T) {
 			stderr: "Ошибка: config.yaml, sync.policies.conflict: нет такой политики конфликтов.\n" +
 				"  Что делать: напишите «remote_wins», «icloud_wins», «ask» или «skip».\n" +
 				"  Подробности: «remote_win».\n",
-			stdout: "Файл конфигурации %s — ошибок: 1\n",
+			stdout: "Файл конфигурации %s (задан --config) — ошибок: 1\n",
 		},
 		{
 			name: "too large",
 			data: strings.Repeat("#", 1<<20+1),
 			stderr: "Ошибка: config.yaml: файл больше 1,0" + nbsp + "МБ, а файл конфигурации занимает килобайты.\n" +
 				"  Что делать: проверьте, что --config или PHOTOSYNC_CONFIG указывает на файл конфигурации, а не на другой файл.\n",
-			stdout: "Файл конфигурации %s — ошибок: 1\n",
+			stdout: "Файл конфигурации %s (задан --config) — ошибок: 1\n",
 		},
 		{
 			name: "en",
 			data: "lang: en\nbogus: 1\n",
 			stderr: "Error: config.yaml:2, bogus: this version has no such key.\n" +
 				"  What to do: check the spelling in docs/config.md or delete the line.\n",
-			stdout: "Configuration file %s — errors: 1\n",
+			stdout: "Configuration file %s (set by --config) — errors: 1\n",
 		},
-		{name: "valid", data: validFile, stdout: "Файл конфигурации %s — ошибок нет\n"},
+		{name: "valid", data: validFile, stdout: "Файл конфигурации %s (задан --config) — ошибок нет\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -198,7 +246,7 @@ func TestConfigValidateColor(t *testing.T) {
 	if got := stderr.String(); !strings.HasPrefix(got, want) || strings.Count(got, esc) != 2 {
 		t.Errorf("stderr = %q, want it to start with %q and have no other ESC", got, want)
 	}
-	if got, want := stdout.String(), summary(t, ru, path, 1); got != want {
+	if got, want := stdout.String(), summary(t, ru, path, "--config", 1, 0); got != want {
 		t.Errorf("stdout = %q, want %q", got, want)
 	}
 }
@@ -209,39 +257,44 @@ func TestConfigValidateNoFile(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
-		setup func(t *testing.T) (args []string, vars map[string]string, home, path string)
-		key   string
+		name   string
+		setup  func(t *testing.T) (args []string, vars map[string]string, home, path string)
+		key    string
+		source string
 	}{
 		{"default place", func(t *testing.T) ([]string, map[string]string, string, string) {
 			home := t.TempDir()
 			return nil, nil, home, filepath.Join(home, ".config", "photosync", "config.yaml")
-		}, "err.config_file.missing"},
+		}, "err.config_file.missing", ""},
 		{"--config", func(t *testing.T) ([]string, map[string]string, string, string) {
 			path := missingFile(t)
 			return []string{"--config", path}, nil, "", path
-		}, "err.config_file.missing"},
+		}, "err.config_file.missing", "--config"},
 		{"PHOTOSYNC_CONFIG", func(t *testing.T) ([]string, map[string]string, string, string) {
 			path := missingFile(t)
 			return nil, map[string]string{"PHOTOSYNC_CONFIG": path}, "", path
-		}, "err.config_file.missing"},
+		}, "err.config_file.missing", "PHOTOSYNC_CONFIG"},
 		{"control characters in the name", func(t *testing.T) ([]string, map[string]string, string, string) {
 			path := filepath.Join(t.TempDir(), "x"+evil+".yaml")
 			return []string{"--config", path}, nil, "", path
-		}, "err.config_file.missing"},
+		}, "err.config_file.missing", "--config"},
+		{"control characters in PHOTOSYNC_CONFIG", func(t *testing.T) ([]string, map[string]string, string, string) {
+			path := filepath.Join(t.TempDir(), "x"+evil+".yaml")
+			return nil, map[string]string{"PHOTOSYNC_CONFIG": path}, "", path
+		}, "err.config_file.missing", "PHOTOSYNC_CONFIG"},
 		{"no home", func(*testing.T) ([]string, map[string]string, string, string) {
 			return nil, nil, "", ""
-		}, "err.config_file.home_unknown"},
+		}, "err.config_file.home_unknown", ""},
 		{"relative home", func(*testing.T) ([]string, map[string]string, string, string) {
 			return nil, nil, "rel", ""
-		}, "err.config_file.home_unknown"},
+		}, "err.config_file.home_unknown", ""},
 		{"folder", func(t *testing.T) ([]string, map[string]string, string, string) {
 			path := filepath.Join(t.TempDir(), "x"+evil)
 			if err := os.Mkdir(path, 0o700); err != nil {
 				t.Fatal(err)
 			}
 			return []string{"--config", path}, nil, "", path
-		}, "err.unexpected"},
+		}, "err.unexpected", "--config"},
 	}
 	for _, tt := range tests {
 		for _, format := range []string{"text", "json"} {
@@ -262,6 +315,9 @@ func TestConfigValidateNoFile(t *testing.T) {
 				var a []any
 				if tt.key == "err.config_file.missing" {
 					a = []any{i18n.Escape(path)}
+					if tt.source != "" {
+						a = []any{msg(t, c, "ui.config.source", i18n.Escape(path), tt.source)}
+					}
 				}
 				rest, ok := strings.CutPrefix(got, errorBlock(t, c, tt.key, a, a))
 				switch {
@@ -328,29 +384,30 @@ func TestConfigValidatePath(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
-		setup func(t *testing.T) (args []string, vars map[string]string, home, path string)
+		name   string
+		setup  func(t *testing.T) (args []string, vars map[string]string, home, path string)
+		source string
 	}{
 		{"default place", func(t *testing.T) ([]string, map[string]string, string, string) {
 			home := t.TempDir()
 			return nil, nil, home, writeConfig(t, filepath.Join(home, ".config", "photosync", "config.yaml"), validFile)
-		}},
+		}, ""},
 		{"--config without a home", func(t *testing.T) ([]string, map[string]string, string, string) {
 			path := fileWith(validFile)(t)
 			return []string{"--config", path}, nil, "", path
-		}},
+		}, "--config"},
 		{"--config with a relative home", func(t *testing.T) ([]string, map[string]string, string, string) {
 			path := fileWith(validFile)(t)
 			return []string{"--config", path}, nil, "rel", path
-		}},
+		}, "--config"},
 		{"PHOTOSYNC_CONFIG without a home", func(t *testing.T) ([]string, map[string]string, string, string) {
 			path := fileWith(validFile)(t)
 			return nil, map[string]string{"PHOTOSYNC_CONFIG": path}, "", path
-		}},
+		}, "PHOTOSYNC_CONFIG"},
 		{"--config beats PHOTOSYNC_CONFIG", func(t *testing.T) ([]string, map[string]string, string, string) {
 			path := fileWith(validFile)(t)
 			return []string{"--config", path}, map[string]string{"PHOTOSYNC_CONFIG": fileWith("bogus: 1\n")(t)}, t.TempDir(), path
-		}},
+		}, "--config"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -364,7 +421,7 @@ func TestConfigValidatePath(t *testing.T) {
 			if stderr.Len() != 0 {
 				t.Errorf("stderr = %q, want empty", stderr.String())
 			}
-			if got, want := stdout.String(), summary(t, i18n.New("ru"), path, 0); got != want {
+			if got, want := stdout.String(), summary(t, i18n.New("ru"), path, tt.source, 0, 0); got != want {
 				t.Errorf("stdout = %q, want %q", got, want)
 			}
 		})
@@ -416,8 +473,8 @@ func TestConfigValidateFormats(t *testing.T) {
 		{
 			name:    "valid",
 			data:    validFile,
-			jsonOut: "{\n  \"file\": \"%[1]s\",\n  \"errors\": []\n}\n",
-			yamlOut: "file: %[1]s\nerrors: []\n",
+			jsonOut: "{\n  \"file\": \"%[1]s\",\n  \"errors\": [],\n  \"warnings\": []\n}\n",
+			yamlOut: "file: %[1]s\nerrors: []\nwarnings: []\n",
 		},
 		{
 			name:   "fault",
@@ -436,7 +493,8 @@ func TestConfigValidateFormats(t *testing.T) {
 				"      \"message\": \"" + message + "\",\n" +
 				"      \"fix\": \"" + fix + "\"\n" +
 				"    }\n" +
-				"  ]\n" +
+				"  ],\n" +
+				"  \"warnings\": []\n" +
 				"}\n",
 			yamlOut: "file: %[1]s\n" +
 				"errors:\n" +
@@ -446,7 +504,8 @@ func TestConfigValidateFormats(t *testing.T) {
 				"      value: \"\"\n" +
 				"      line: 2\n" +
 				"    message: " + message + "\n" +
-				"    fix: " + fix + "\n",
+				"    fix: " + fix + "\n" +
+				"warnings: []\n",
 		},
 	}
 	for _, tt := range tests {
@@ -462,7 +521,7 @@ func TestConfigValidateFormats(t *testing.T) {
 				if got, want := stderr.String(), faultBlocks(t, ru, tt.faults); got != want {
 					t.Errorf("stderr = %q, want %q", got, want)
 				}
-				want := summary(t, ru, path, len(tt.faults))
+				want := summary(t, ru, path, "--config", len(tt.faults), 0)
 				if layout, ok := layouts[format]; ok {
 					want = fmt.Sprintf(layout, path)
 				}
@@ -488,7 +547,7 @@ func TestConfigValidateFormats(t *testing.T) {
 			}
 			got := stdout.String()
 			assertClean(t, got)
-			if want := summary(t, ru, i18n.Escape(path), 0); got != want {
+			if want := summary(t, ru, i18n.Escape(path), "--config", 0, 0); got != want {
 				t.Errorf("stdout = %q, want %q", got, want)
 			}
 		})
@@ -506,7 +565,7 @@ func TestConfigValidateFormats(t *testing.T) {
 			switch format {
 			case "text", "table":
 				assertClean(t, got)
-				if want := summary(t, ru, i18n.Escape(path), 1); got != want {
+				if want := summary(t, ru, i18n.Escape(path), "--config", 1, 0); got != want {
 					t.Errorf("stdout = %q, want %q", got, want)
 				}
 			case "json":
@@ -534,6 +593,309 @@ func TestConfigValidateFormats(t *testing.T) {
 				t.Errorf("stdout = %q, want no ESC", got)
 			}
 		})
+	}
+}
+
+// The warnings come before the faults with any --output, also when Load fails,
+// and leave the exit code alone. The command names the file that symbolic
+// links lead to: that is the file chmod changes.
+func TestConfigWarnings(t *testing.T) {
+	t.Parallel()
+
+	ru := i18n.New("ru")
+	warning := msg(t, ru, "ui.msg.warning")
+	viaFlag := func(name, data string) func(*testing.T) ([]string, map[string]string, string, string, string) {
+		return func(t *testing.T) ([]string, map[string]string, string, string, string) {
+			path := wideFile(t, filepath.Join(realDir(t), name), data)
+			return []string{"--config", path}, nil, "", path, path
+		}
+	}
+	// The summary names the file as the user does, the command the file that
+	// changes.
+	tests := []struct {
+		name   string
+		setup  func(t *testing.T) (args []string, vars map[string]string, home, path, target string)
+		source string
+		faults []fault
+		quoted bool
+	}{
+		{name: "valid file", setup: viaFlag("config.yaml", validFile), source: "--config"},
+		{name: "syntax", setup: viaFlag("config.yaml", "sync: [\n"), source: "--config", faults: []fault{
+			{place: "config.yaml:1", code: "syntax"},
+		}},
+		{name: "value of Validate", setup: viaFlag("config.yaml", withPolicy("    conflict: remote_win\n")), source: "--config", faults: []fault{
+			{place: "config.yaml, sync.policies.conflict", code: "conflict_invalid", value: "remote_win"},
+		}},
+		{name: "symbolic link", source: "--config", setup: func(t *testing.T) ([]string, map[string]string, string, string, string) {
+			dir := realDir(t)
+			target := wideFile(t, filepath.Join(dir, "real.yaml"), validFile)
+			link := filepath.Join(dir, "config.yaml")
+			if err := os.Symlink(target, link); err != nil {
+				t.Fatal(err)
+			}
+			return []string{"--config", link}, nil, "", link, target
+		}},
+		{name: "default place", setup: func(t *testing.T) ([]string, map[string]string, string, string, string) {
+			home := realDir(t)
+			path := wideFile(t, filepath.Join(home, ".config", "photosync", "config.yaml"), validFile)
+			return nil, nil, home, path, path
+		}},
+		{name: "PHOTOSYNC_CONFIG", source: "PHOTOSYNC_CONFIG", setup: func(t *testing.T) ([]string, map[string]string, string, string, string) {
+			path := wideFile(t, filepath.Join(realDir(t), "config.yaml"), validFile)
+			return nil, map[string]string{"PHOTOSYNC_CONFIG": path}, "", path, path
+		}},
+		{name: "control characters in the name", setup: viaFlag("x"+evil+".yaml", validFile), source: "--config", quoted: true},
+	}
+	for _, tt := range tests {
+		for _, format := range []string{"text", "json"} {
+			t.Run(tt.name+"/"+format, func(t *testing.T) {
+				t.Parallel()
+				args, vars, home, path, target := tt.setup(t)
+				e, stdout, stderr := testEnv(append([]string{"--output", format, "config", "validate"}, args...), vars, false)
+				e.home = home
+				if code, want := run(e), min(len(tt.faults), 1); code != want {
+					t.Errorf("exit code = %d, want %d", code, want)
+				}
+				command := "chmod 600 " + target
+				if tt.quoted {
+					command = "chmod 600 '" + i18n.Escape(target) + "'"
+				}
+				got := stderr.String()
+				assertClean(t, got)
+				if want := warningBlock(t, ru, warning, "file_mode_wide", command, "0666") + faultBlocks(t, ru, tt.faults); got != want {
+					t.Errorf("stderr = %q, want %q", got, want)
+				}
+				if format != "text" {
+					return
+				}
+				if got, want := stdout.String(), summary(t, ru, i18n.Escape(path), tt.source, len(tt.faults), 1); got != want {
+					t.Errorf("stdout = %q, want %q", got, want)
+				}
+			})
+		}
+	}
+}
+
+// The words as the user reads them, as TestConfigValidateText.
+func TestConfigWarningText(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct{ lang, stderr, stdout string }{
+		{
+			lang: "ru",
+			stderr: "Предупреждение: файл конфигурации могут менять другие пользователи этого Mac, а от него зависит, что photosync меняет в «Фото» и в облаке.\n" +
+				"  Что делать: оставьте чтение и запись только себе — выполните в Терминале команду ниже.\n" +
+				"    chmod 600 %[1]s\n" +
+				"  Подробности: «0666».\n",
+			stdout: "Файл конфигурации %[1]s (задан --config) — ошибок нет, предупреждений: 1\n",
+		},
+		{
+			lang: "en",
+			stderr: "Warning: other users of this Mac can change the configuration file, and it decides what photosync changes in Photos and in the cloud.\n" +
+				"  What to do: allow reading and writing to yourself only — run the command below in Terminal.\n" +
+				"    chmod 600 %[1]s\n" +
+				"  Details: “0666”.\n",
+			stdout: "Configuration file %[1]s (set by --config) — no errors, warnings: 1\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.lang, func(t *testing.T) {
+			t.Parallel()
+			path := wideFile(t, filepath.Join(realDir(t), "config.yaml"), validFile)
+			e, stdout, stderr := testEnv([]string{"config", "validate", "--config", path, "--lang", tt.lang}, nil, false)
+			if code := run(e); code != 0 {
+				t.Errorf("exit code = %d, want 0", code)
+			}
+			if got, want := stderr.String(), fmt.Sprintf(tt.stderr, path); got != want {
+				t.Errorf("stderr = %q, want %q", got, want)
+			}
+			if got, want := stdout.String(), fmt.Sprintf(tt.stdout, path); got != want {
+				t.Errorf("stdout = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestConfigWarningsJSON(t *testing.T) {
+	t.Parallel()
+
+	ru := i18n.New("ru")
+	path := wideFile(t, filepath.Join(realDir(t), "config.yaml"), validFile)
+	e, stdout, stderr := testEnv([]string{"--output", "json", "config", "validate", "--config", path}, nil, false)
+	if code := run(e); code != 0 {
+		t.Errorf("exit code = %d, want 0", code)
+	}
+	if got, want := stderr.String(), warningBlock(t, ru, msg(t, ru, "ui.msg.warning"), "file_mode_wide", "chmod 600 "+path, "0666"); got != want {
+		t.Errorf("stderr = %q, want %q", got, want)
+	}
+	want := "{\n" +
+		"  \"file\": \"" + path + "\",\n" +
+		"  \"errors\": [],\n" +
+		"  \"warnings\": [\n" +
+		"    {\n" +
+		"      \"code\": \"config.file_mode_wide\",\n" +
+		"      \"params\": {\n" +
+		"        \"key\": \"\",\n" +
+		"        \"value\": \"0666\",\n" +
+		"        \"line\": 0\n" +
+		"      },\n" +
+		"      \"message\": \"" + msg(t, ru, "err.config.file_mode_wide") + "\",\n" +
+		"      \"fix\": \"" + msg(t, ru, "err.config.file_mode_wide.fix") + "\",\n" +
+		"      \"fix_command\": \"chmod 600 " + path + "\"\n" +
+		"    }\n" +
+		"  ]\n" +
+		"}\n"
+	if got := stdout.String(); got != want {
+		t.Errorf("stdout = %q, want %q", got, want)
+	}
+}
+
+// Yellow marks the warning only where red would mark an error: in stderr and
+// under the same condition. stdout stays plain in any format.
+func TestConfigWarningsColor(t *testing.T) {
+	t.Parallel()
+
+	ru := i18n.New("ru")
+	warning, errLabel := msg(t, ru, "ui.msg.warning"), msg(t, ru, "ui.msg.error")
+	terms := []struct {
+		name         string
+		vars         map[string]string
+		warn, failed string
+	}{
+		{"color", colorTerm, esc + "[33m" + warning + esc + "[0m", esc + "[31m" + errLabel + esc + "[0m"},
+		{"NO_COLOR", map[string]string{"TERM": "xterm-256color", "NO_COLOR": "1"}, warning, errLabel},
+	}
+	files := []struct {
+		name, data string
+		faults     []fault
+	}{
+		{"valid file", validFile, nil},
+		{"fault", "bogus: 1\n", []fault{{place: "config.yaml:1, bogus", code: "unknown_key"}}},
+	}
+	for _, term := range terms {
+		for _, file := range files {
+			for _, format := range []string{"text", "json", "yaml"} {
+				t.Run(term.name+"/"+file.name+"/"+format, func(t *testing.T) {
+					t.Parallel()
+					path := wideFile(t, filepath.Join(realDir(t), "config.yaml"), file.data)
+					e, stdout, stderr := testEnv([]string{"--output", format, "config", "validate", "--config", path}, term.vars, true)
+					if code, want := run(e), min(len(file.faults), 1); code != want {
+						t.Errorf("exit code = %d, want %d", code, want)
+					}
+					want := warningBlock(t, ru, term.warn, "file_mode_wide", "chmod 600 "+path, "0666") +
+						strings.Replace(faultBlocks(t, ru, file.faults), errLabel, term.failed, 1)
+					if got := stderr.String(); got != want {
+						t.Errorf("stderr = %q, want %q", got, want)
+					}
+					if got := stdout.String(); got == "" || strings.Contains(got, esc) {
+						t.Errorf("stdout = %q, want a document without ESC", got)
+					}
+				})
+			}
+		}
+	}
+}
+
+// The user may paste the command in another folder, so a relative --config
+// gives an absolute path. Not parallel: Chdir changes the directory of the
+// whole process.
+func TestConfigWarningsRelativePath(t *testing.T) {
+	ru := i18n.New("ru")
+	dir := realDir(t)
+	t.Chdir(dir)
+	wideFile(t, filepath.Join(dir, "config.yaml"), validFile)
+	e, stdout, stderr := testEnv([]string{"config", "validate", "--config", "config.yaml"}, nil, false)
+	if code := run(e); code != 0 {
+		t.Errorf("exit code = %d, want 0", code)
+	}
+	want := warningBlock(t, ru, msg(t, ru, "ui.msg.warning"), "file_mode_wide", "chmod 600 "+filepath.Join(dir, "config.yaml"), "0666")
+	if got := stderr.String(); got != want {
+		t.Errorf("stderr = %q, want %q", got, want)
+	}
+	if got, want := stdout.String(), summary(t, ru, "config.yaml", "--config", 0, 1); got != want {
+		t.Errorf("stdout = %q, want %q", got, want)
+	}
+}
+
+// Only root can give a file to another user, so the report is built by hand
+// as check builds it.
+func TestConfigWarningForeignOwner(t *testing.T) {
+	t.Parallel()
+
+	ru := i18n.New("ru")
+	const file = "/a/c.yaml"
+	warning := func(code, value string) finding {
+		return finding{
+			Code:       "config." + code,
+			Params:     params{Value: value},
+			Message:    msg(t, ru, "err.config."+code),
+			Fix:        msg(t, ru, "err.config."+code+".fix"),
+			FixCommand: fixCommand("config."+code, file),
+		}
+	}
+	r := report{
+		c:    ru,
+		File: file,
+		Errors: []finding{{
+			Code:    "config.unknown_key",
+			Params:  params{Key: "bogus", Line: 1},
+			Message: msg(t, ru, "err.config.unknown_key"),
+			Fix:     msg(t, ru, "err.config.unknown_key.fix"),
+		}},
+		// The order of CheckFile.
+		Warnings: []finding{warning("file_owner_foreign", ""), warning("file_mode_wide", "0666")},
+	}
+	label := msg(t, ru, "ui.msg.warning")
+	var stderr bytes.Buffer
+	r.print(&stderr, false)
+	want := warningBlock(t, ru, label, "file_owner_foreign", "", "") +
+		warningBlock(t, ru, label, "file_mode_wide", "chmod 600 "+file, "0666") +
+		faultBlocks(t, ru, []fault{{place: "c.yaml:1, bogus", code: "unknown_key"}})
+	if got := stderr.String(); got != want {
+		t.Errorf("stderr = %q, want %q", got, want)
+	}
+	var text, doc bytes.Buffer
+	if err := cliout.Write(&text, cliout.FormatText, r); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := text.String(), summary(t, ru, file, "", 1, 2); got != want {
+		t.Errorf("stdout = %q, want %q", got, want)
+	}
+	if err := cliout.Write(&doc, cliout.FormatJSON, r); err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.String(); strings.Count(got, `"fix_command"`) != 1 || !strings.Contains(got, `"fix_command": "chmod 600 `+file+`"`) {
+		t.Errorf("json = %q, want one fix_command, that of chmod", got)
+	}
+}
+
+func TestFixCommand(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct{ code, path, want string }{
+		{"config.file_mode_wide", "/a/c.yaml", "chmod 600 /a/c.yaml"},
+		{"config.file_owner_foreign", "/a/c.yaml", ""},
+		{"config.file_owner_foreign", "/a/my config.yaml", ""},
+		{"config.unknown_key", "/a/c.yaml", ""},
+		{"config.syntax", "/a/c.yaml", ""},
+		{"config.file_mode_wide", "/Ab/c-d_e.0/F9.yaml", "chmod 600 /Ab/c-d_e.0/F9.yaml"},
+		{"config.file_mode_wide", "/a/my config.yaml", "chmod 600 '/a/my config.yaml'"},
+		{"config.file_mode_wide", "/a/it's.yaml", `chmod 600 '/a/it'\''s.yaml'`},
+		{"config.file_mode_wide", "/a/''.yaml", `chmod 600 '/a/'\'''\''.yaml'`},
+		{"config.file_mode_wide", "/a/$HOME.yaml", `chmod 600 '/a/$HOME.yaml'`},
+		{"config.file_mode_wide", "/a/`id`.yaml", "chmod 600 '/a/`id`.yaml'"},
+		{"config.file_mode_wide", "/a/x;rm -rf ~.yaml", "chmod 600 '/a/x;rm -rf ~.yaml'"},
+		{"config.file_mode_wide", "/a/*.yaml", "chmod 600 '/a/*.yaml'"},
+		{"config.file_mode_wide", "/a/Фото.yaml", "chmod 600 '/a/Фото.yaml'"},
+		{"config.file_mode_wide", "/a/x\ny.yaml", `chmod 600 '/a/x\u000ay.yaml'`},
+		{"config.file_mode_wide", "/a/x" + evil + ".yaml", `chmod 600 '/a/x` + i18n.Escape(evil) + `.yaml'`},
+	}
+	for _, tt := range tests {
+		got := fixCommand(tt.code, tt.path)
+		assertClean(t, got)
+		if got != tt.want {
+			t.Errorf("fixCommand(%q, %q) = %q, want %q", tt.code, tt.path, got, tt.want)
+		}
 	}
 }
 

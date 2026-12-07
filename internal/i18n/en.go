@@ -38,7 +38,7 @@ var en = map[string]string{
 	"err.config.file_mode_wide.fix": "allow reading and writing to yourself only — run the command below in Terminal",
 
 	"err.config.file_owner_foreign":     "the configuration file belongs to another user of this Mac, who can change it, and the file decides what photosync changes in Photos and in the cloud",
-	"err.config.file_owner_foreign.fix": "make yourself the owner — run the command below in Terminal and enter your Mac password (it is not shown as you type; an administrator account is needed). If you run photosync with sudo, run it without sudo",
+	"err.config.file_owner_foreign.fix": "make the default file your own: copy it, delete the original and put the copy in its place. If it cannot be read, delete it and write it again from docs/config.md. Copy a file set by --config or PHOTOSYNC_CONFIG to your home folder and name the copy with --config. If you run photosync with sudo, run it without sudo",
 
 	"err.config.hidden_invalid":     "there is no such policy for items hidden in Photos",
 	"err.config.hidden_invalid.fix": "write “sync” or “skip”",

@@ -14,7 +14,7 @@ import (
 	"github.com/Windemiatrix/photosync/internal/i18n"
 )
 
-func newRoot(c i18n.Catalog, e env, format cliout.Format, color bool, path string) *cobra.Command {
+func newRoot(c i18n.Catalog, e env, format cliout.Format, color bool, path, source string) *cobra.Command {
 	versionCmd := command(c, "version", "version")
 	versionCmd.Args = noArgs
 	versionCmd.RunE = func(cmd *cobra.Command, _ []string) error {
@@ -49,7 +49,7 @@ func newRoot(c i18n.Catalog, e env, format cliout.Format, color bool, path strin
 		return target.Help()
 	}
 	root.SetHelpCommand(helpCmd)
-	root.AddCommand(versionCmd, newConfig(c, format, color, path))
+	root.AddCommand(versionCmd, newConfig(c, format, color, path, source))
 
 	// With nil args cobra reads os.Args.
 	root.SetArgs(append([]string{}, e.args...))
@@ -58,15 +58,15 @@ func newRoot(c i18n.Catalog, e env, format cliout.Format, color bool, path strin
 	return root
 }
 
-func newConfig(c i18n.Catalog, format cliout.Format, color bool, path string) *cobra.Command {
+func newConfig(c i18n.Catalog, format cliout.Format, color bool, path, source string) *cobra.Command {
 	validate := command(c, "config.validate", "validate")
 	validate.Args = noArgs
 	validate.RunE = func(cmd *cobra.Command, _ []string) error {
-		r, err := check(c, path)
+		r, err := check(c, path, source)
+		r.print(cmd.ErrOrStderr(), color)
 		if err != nil {
 			return err
 		}
-		r.print(cmd.ErrOrStderr(), color)
 		err = cliout.Write(cmd.OutOrStdout(), format, r)
 		if err == nil && len(r.Errors) > 0 {
 			err = errShown
@@ -180,15 +180,22 @@ func outputFormat(flags *pflag.FlagSet) (cliout.Format, error) {
 	return format, nil
 }
 
-// configPath returns "" when neither --config nor PHOTOSYNC_CONFIG names the
-// file and home is not absolute: a relative home would read a file of the
-// current directory.
-func configPath(flags *pflag.FlagSet, getenv func(string) string, home string) string {
+// configPath returns the file and what named it: source is "--config",
+// "PHOTOSYNC_CONFIG" or "" for the default place. path is "" when neither
+// --config nor PHOTOSYNC_CONFIG names the file and home is not absolute: a
+// relative home would read a file of the current directory.
+func configPath(flags *pflag.FlagSet, getenv func(string) string, home string) (path, source string) {
 	flag, variable := flags.Lookup("config").Value.String(), getenv("PHOTOSYNC_CONFIG")
 	if flag == "" && variable == "" && !filepath.IsAbs(home) {
-		return ""
+		return "", ""
 	}
-	return config.Path(flag, variable, home)
+	switch {
+	case flag != "":
+		source = "--config"
+	case variable != "":
+		source = "PHOTOSYNC_CONFIG"
+	}
+	return config.Path(flag, variable, home), source
 }
 
 func language(flags *pflag.FlagSet, getenv func(string) string, path string) (string, error) {

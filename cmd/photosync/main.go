@@ -12,9 +12,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"strconv"
+	"strings"
 
 	"golang.org/x/term"
 
@@ -61,7 +63,7 @@ func run(e env) int {
 	flags := previewFlags(e.args)
 	noColor, _ := flags.GetBool("no-color")
 	color := e.stderrTTY && !noColor && e.getenv("NO_COLOR") == "" && e.getenv("TERM") != "dumb"
-	path := configPath(flags, e.getenv, e.home)
+	path, source := configPath(flags, e.getenv, e.home)
 	lang, err := language(flags, e.getenv, path)
 	if err != nil {
 		// The language is unknown, so the user may read either of the two.
@@ -72,7 +74,7 @@ func run(e env) int {
 	c := i18n.New(lang)
 	format, err := outputFormat(flags)
 	if err == nil {
-		err = newRoot(c, e, format, color, path).Execute()
+		err = newRoot(c, e, format, color, path, source).Execute()
 	}
 	if err != nil && !errors.Is(err, errShown) {
 		printError(e.stderr, c, color, err)
@@ -103,17 +105,24 @@ func printError(w io.Writer, c i18n.Catalog, color bool, err error) {
 	if !errors.As(err, &ue) {
 		ue = usageError{key: "err.unexpected", detail: i18n.Escape(err.Error())}
 	}
-	printMessage(w, c, color, c.T(ue.key, ue.args...), c.T(ue.key+".fix", append(ue.args, ue.fixArgs...)...), ue.detail)
+	printMessage(w, c, paint(color, "31", c.T("ui.msg.error")), c.T(ue.key, ue.args...),
+		c.T(ue.key+".fix", append(ue.args, ue.fixArgs...)...), "", ue.detail)
 }
 
-// printMessage lays out a message: what happened, then what to do and the
-// details, each after its label; the texts come ready.
-func printMessage(w io.Writer, c i18n.Catalog, color bool, text, fix, detail string) {
-	label := c.T("ui.msg.error")
-	if color {
-		label = "\x1b[31m" + label + "\x1b[0m"
+func paint(color bool, sgr, label string) string {
+	if !color {
+		return label
 	}
+	return "\x1b[" + sgr + "m" + label + "\x1b[0m"
+}
+
+// printMessage lays out a message: what happened, then what to do, the command
+// on its own line and the details; the texts come ready, command "" for none.
+func printMessage(w io.Writer, c i18n.Catalog, label, text, fix, command, detail string) {
 	out := c.T("ui.msg.line", label, text) + "\n  " + c.T("ui.msg.line", c.T("ui.msg.fix"), fix) + "\n"
+	if command != "" {
+		out += "    " + command + "\n"
+	}
 	if detail != "" {
 		out += "  " + c.T("ui.msg.line", c.T("ui.msg.details"), detail) + "\n"
 	}
@@ -144,16 +153,61 @@ type versionInfo struct {
 // report is the result of config validate: json and yaml print every
 // exported field, so a new field is a new key of the output.
 type report struct {
-	c      i18n.Catalog
-	File   string    `json:"file" yaml:"file"`
-	Errors []finding `json:"errors" yaml:"errors"`
+	c        i18n.Catalog
+	source   string
+	File     string    `json:"file" yaml:"file"`
+	Errors   []finding `json:"errors" yaml:"errors"`
+	Warnings []finding `json:"warnings" yaml:"warnings"`
 }
 
 type finding struct {
-	Code    string `json:"code" yaml:"code"` // the catalog key without "err.", such as "config.unknown_key"
-	Params  params `json:"params" yaml:"params"`
-	Message string `json:"message" yaml:"message"`
-	Fix     string `json:"fix" yaml:"fix"`
+	Code       string `json:"code" yaml:"code"` // the catalog key without "err.", such as "config.unknown_key"
+	Params     params `json:"params" yaml:"params"`
+	Message    string `json:"message" yaml:"message"`
+	Fix        string `json:"fix" yaml:"fix"`
+	FixCommand string `json:"fix_command,omitempty" yaml:"fix_command,omitempty"`
+}
+
+var shellSafe = regexp.MustCompile(`^[A-Za-z0-9/._-]+$`)
+
+// fixCommand is the command that removes the fault of a warning with code, the
+// Code of a finding, about the file at p, an absolute path with symbolic links
+// resolved; "" for other codes.
+func fixCommand(code, p string) string {
+	// Another owner gets no command: one run as root would change whatever that
+	// owner puts at the path by the time the user pastes it.
+	if code != "config.file_mode_wide" {
+		return ""
+	}
+	q := i18n.Escape(p)
+	if !shellSafe.MatchString(q) {
+		// Within single quotes the shell reads nothing but the closing quote.
+		q = "'" + strings.ReplaceAll(q, "'", `'\''`) + "'"
+	}
+	return "chmod 600 " + q
+}
+
+// realPath names the file that chmod changes, so that the user sees which one
+// it is when the path is a link, and the command works from any folder; path
+// itself when it cannot be resolved, and then Stat has failed too.
+func realPath(path string) string {
+	p, err := filepath.EvalSymlinks(path)
+	if err == nil {
+		p, err = filepath.Abs(p)
+	}
+	if err != nil {
+		return path
+	}
+	return p
+}
+
+// named keeps path as the user gave it, so the caller escapes it for stderr; the
+// default place has no source to name.
+func named(c i18n.Catalog, path, source string) string {
+	if source == "" {
+		return path
+	}
+	return c.T("ui.config.source", path, source)
 }
 
 type params struct {
@@ -162,19 +216,32 @@ type params struct {
 	Line  int    `json:"line" yaml:"line"`
 }
 
-func check(c i18n.Catalog, path string) (report, error) {
+// check gives the warnings in the report also with an error of Load that is
+// not an *config.Error: they come before it.
+func check(c i18n.Catalog, path, source string) (report, error) {
 	if path == "" {
 		return report{}, usageError{key: "err.config_file.home_unknown"}
 	}
-	cfg, err := config.Load(path)
+	// [] rather than null: a script reads errors without a check for null.
+	r := report{c: c, source: source, File: path, Errors: []finding{}, Warnings: []finding{}}
+	// The same path, before Load: the file Load reads is the file checked.
+	err := config.CheckFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return report{}, usageError{key: "err.config_file.missing", args: []any{i18n.Escape(path)}}
+		return report{}, usageError{key: "err.config_file.missing", args: []any{named(c, i18n.Escape(path), source)}}
 	}
+	if err != nil {
+		if r.Warnings, err = findings(c, err); err != nil {
+			return report{}, err
+		}
+	}
+	p := realPath(path)
+	for i := range r.Warnings {
+		r.Warnings[i].FixCommand = fixCommand(r.Warnings[i].Code, p)
+	}
+	cfg, err := config.Load(path)
 	if err == nil {
 		err = cfg.Validate()
 	}
-	// [] rather than null: a script reads errors without a check for null.
-	r := report{c: c, File: path, Errors: []finding{}}
 	if err != nil {
 		r.Errors, err = findings(c, err)
 	}
@@ -214,6 +281,9 @@ func findings(c i18n.Catalog, err error) ([]finding, error) {
 // print gives the texts to printMessage as they are: printError would pass
 // the arguments of the message to the fix as well.
 func (r report) print(w io.Writer, color bool) {
+	for _, f := range r.Warnings {
+		printMessage(w, r.c, paint(color, "33", r.c.T("ui.msg.warning")), f.Message, f.Fix, f.FixCommand, r.detail(f))
+	}
 	for _, f := range r.Errors {
 		place := i18n.Escape(filepath.Base(r.File))
 		if f.Params.Line > 0 {
@@ -222,21 +292,31 @@ func (r report) print(w io.Writer, color bool) {
 		if f.Params.Key != "" {
 			place += ", " + i18n.Escape(f.Params.Key)
 		}
-		var detail string
-		// The size limit is already in the message.
-		if f.Params.Value != "" && f.Code != "config.too_large" {
-			detail = r.c.T("ui.config.value", i18n.Escape(f.Params.Value))
-		}
-		printMessage(w, r.c, color, place+": "+f.Message, f.Fix, detail)
+		printMessage(w, r.c, paint(color, "31", r.c.T("ui.msg.error")), place+": "+f.Message, f.Fix, "", r.detail(f))
 	}
+}
+
+func (r report) detail(f finding) string {
+	// The size limit is already in the message.
+	if f.Params.Value == "" || f.Code == "config.too_large" {
+		return ""
+	}
+	return r.c.T("ui.config.value", i18n.Escape(f.Params.Value))
 }
 
 // Document leaves the path as it is: cliout escapes it in text and table.
 func (r report) Document() cliout.Document {
-	if len(r.Errors) == 0 {
-		return cliout.Document{Title: r.c.T("ui.config.ok", r.File)}
+	file := named(r.c, r.File, r.source)
+	n, w := r.c.Num(int64(len(r.Errors))), r.c.Num(int64(len(r.Warnings)))
+	switch {
+	case len(r.Errors) == 0 && len(r.Warnings) == 0:
+		return cliout.Document{Title: r.c.T("ui.config.ok", file)}
+	case len(r.Warnings) == 0:
+		return cliout.Document{Title: r.c.T("ui.config.failed", file, n)}
+	case len(r.Errors) == 0:
+		return cliout.Document{Title: r.c.T("ui.config.ok_warnings", file, w)}
 	}
-	return cliout.Document{Title: r.c.T("ui.config.failed", r.File, r.c.Num(int64(len(r.Errors))))}
+	return cliout.Document{Title: r.c.T("ui.config.failed_warnings", file, n, w)}
 }
 
 func newVersion(version, commit string, info *debug.BuildInfo) versionInfo {
