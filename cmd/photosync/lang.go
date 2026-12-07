@@ -11,17 +11,11 @@ import (
 // langValue names its values in the help in place of the type "string".
 type langValue string
 
-func (v *langValue) String() string { return string(*v) }
+func (v *langValue) String() string     { return string(*v) }
+func (v *langValue) Set(s string) error { *v = langValue(s); return nil }
+func (*langValue) Type() string         { return "ru|en" }
 
-func (v *langValue) Set(s string) error {
-	*v = langValue(s)
-	return nil
-}
-
-func (*langValue) Type() string { return "ru|en" }
-
-// defineFlags serves cobra and the preview alike, so that both read argv the
-// same way.
+// defineFlags serves cobra and the preview alike: both read argv the same way.
 func defineFlags(persistent, local *pflag.FlagSet, c i18n.Catalog) {
 	persistent.BoolP("help", "h", false, c.T("flag.help"))
 	persistent.Var(new(langValue), "lang", c.T("flag.lang"))
@@ -29,8 +23,7 @@ func defineFlags(persistent, local *pflag.FlagSet, c i18n.Catalog) {
 	local.Bool("version", false, c.T("flag.version"))
 }
 
-// previewFlags reads argv before cobra does: the language and the color of
-// the messages of cobra are needed before it runs.
+// previewFlags reads argv first: cobra's messages need the language and color.
 func previewFlags(args []string) *pflag.FlagSet {
 	flags := pflag.NewFlagSet("photosync", pflag.ContinueOnError)
 	flags.ParseErrorsAllowlist.UnknownFlags = true
