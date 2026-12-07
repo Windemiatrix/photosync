@@ -1,0 +1,4 @@
+sync:
+  policies: [deletes
+remotes:
+  - name: yandex
