@@ -96,7 +96,7 @@ photosync sync           # выполнить план
 
 ## Установка
 
-Синхронизации пока нет, но в релизах `v0.x` уже работает проверка файла конфигурации `photosync config validate` ([docs/config.md](docs/config.md)). Каждый выпуск — один архив для Mac (Apple Silicon и Intel) на [странице выпусков](https://github.com/Windemiatrix/photosync/releases). Как скачать, проверить и установить архив, описано в заметках к выпуску: раздел «Как проверить и запустить» в начале [последнего выпуска](https://github.com/Windemiatrix/photosync/releases/latest). Проверка — это контрольная сумма и `gh attestation verify`: подтверждение, что архив собран из этого репозитория.
+Синхронизации пока нет, но в релизах `v0.x` уже работает проверка файла конфигурации `photosync config validate` ([docs/config.md](docs/config.md)). Каждый выпуск — один архив для Mac (Apple Silicon и Intel) на [странице выпусков](https://github.com/Windemiatrix/photosync/releases). Как установить архив, описано в заметках к выпуску: раздел «Как проверить и запустить» в начале [последнего выпуска](https://github.com/Windemiatrix/photosync/releases/latest). Там шаги такие: скачать архив, проверить контрольную сумму и аттестацию, положить бинарник в `~/bin`, при блокировке macOS снять её (`xattr`) и проверить `photosync version`. Аттестация (`gh attestation verify`) подтверждает, что архив собран из этого репозитория.
 
 Обновление — так же, вручную: программа сама в сеть за обновлениями не ходит. Как удалить программу и её данные — в [docs/architecture.md](docs/architecture.md#9-установка-и-обновление).
 

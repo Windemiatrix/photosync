@@ -96,7 +96,7 @@ New macOS versions are supported once verified on them.
 
 ## Installation
 
-There is no sync yet, but the `v0.x` releases already run the configuration file check `photosync config validate` ([docs/config.en.md](docs/config.en.md)). Every release is one archive for Macs (Apple Silicon and Intel) on the [releases page](https://github.com/Windemiatrix/photosync/releases). The release notes describe how to download, verify and install the archive: see “How to verify and run” at the top of the [latest release](https://github.com/Windemiatrix/photosync/releases/latest). Verification is the checksum and `gh attestation verify`, the proof that the archive was built from this repository.
+There is no sync yet, but the `v0.x` releases already run the configuration file check `photosync config validate` ([docs/config.en.md](docs/config.en.md)). Every release is one archive for Macs (Apple Silicon and Intel) on the [releases page](https://github.com/Windemiatrix/photosync/releases). The release notes describe how to install the archive: see “How to verify and run” at the top of the [latest release](https://github.com/Windemiatrix/photosync/releases/latest). The steps there: download the archive, verify the checksum and the attestation, put the binary in `~/bin`, lift a macOS block if there is one (`xattr`) and check `photosync version`. The attestation (`gh attestation verify`) proves that the archive was built from this repository.
 
 Updates are manual too: the tool does not go online for updates by itself. How to remove the tool and its data: [docs/architecture.en.md](docs/architecture.en.md#9-installation-and-updates).
 

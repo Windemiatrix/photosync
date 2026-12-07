@@ -7,7 +7,6 @@ A reference for photosync users: how to write the configuration file and check i
 **This version only checks the file.** There is no sync yet: photosync changes neither Photos nor the cloud.
 
 Terms:
-
 - **Cloud** — the storage photosync works with. In this version it is Yandex Disk only.
 - **Item** — a Photos entry: a photo, a video, a Live Photo or a RAW pair.
 - **Event** — a Photos album whose path fits the `sync.templates.photos` template. In the cloud it maps to a folder by the `sync.templates.cloud` template.
@@ -40,16 +39,13 @@ You need photosync installed: see [README, “Installation”](../README.en.md#i
          personal: Photos/Personal
    ```
 
-3. Check the file with `photosync --lang en config validate`. With no errors, it prints `Configuration file <path to the file> — no errors` and exits with code 0. Without the flag the output is in Russian; `lang: en` in the file also gives English. Errors are covered in “Checking the file”.
-
-You may leave the other keys out: photosync takes the default. A key with no value after the colon takes the default too.
+3. Check the file with `photosync --lang en config validate`. With no errors, it prints `Configuration file <path to the file> — no errors` and ends with exit code 0. The exit code is the number by which a command reports how it ended: 0 means success. Without the flag the output is in Russian; `lang: en` in the file also gives English. Errors are covered in “Checking the file”. You may leave the other keys out: photosync takes the default. A key with no value after the colon takes the default too.
 
 ## Where photosync looks for the file
 
-Search order: the `--config <path>` flag, then the `PHOTOSYNC_CONFIG` environment variable, then `~/.config/photosync/config.yaml`.
+Search order: the `--config <path>` flag, then the `PHOTOSYNC_CONFIG` environment variable, then `~/.config/photosync/config.yaml`. The `--config` flag may come before or after the command: `photosync --config <path> config validate` and `photosync config validate --config <path>` are the same. A relative path starts from the current folder.
 
 - The shell expands `~` in a path, and only without quotes: `--config ~/Pictures/example/config.yaml` works, `--config "~/Pictures/example/config.yaml"` does not.
-- A relative path starts from the current folder.
 - `--config` names a regular file. photosync reads a stream such as `/dev/stdin` or `<(…)` twice, and the second read gets an empty file.
 
 ## Output language
@@ -58,7 +54,20 @@ photosync picks the language in this order: `--lang`, `PHOTOSYNC_LANG`, the `lan
 
 ## File permissions
 
-The file decides what photosync will change in Photos and in the cloud. Only you should be able to change it: `chmod 600 ~/.config/photosync/config.yaml`. The owner of the file is the user who runs photosync. `config validate` warns when others can change the file. If other users of the Mac can change it, the command prints the ready fix `chmod 600 <path>`. If the owner of the file is not you, make the default file your own: copy it, delete the original and put the copy in its place. If it cannot be read, delete it and write it again from docs/config.md. Copy a file set by `--config` or `PHOTOSYNC_CONFIG` to your home folder and name the copy with `--config`. If the file name holds invisible characters, the command is printed in escaped form; better rename such a file. Do not run photosync with `sudo`.
+The file decides what photosync will change in Photos and in the cloud. Only you should be able to change it: `chmod 600 ~/.config/photosync/config.yaml`. Permissions 600 mean that only the owner can read and change the file. `config validate` warns when the group or other users of the Mac can change the file: for example, with 0664 and 0666, but not 0644. It shows the permissions in “Details” and prints the ready command `chmod 600 <path>`. If the file name holds invisible characters, the command is printed in escaped form; better rename such a file.
+
+The owner of the file is the user who runs photosync. To see the owner: `ls -l ~/.config/photosync/config.yaml`, the third column. If the owner is not you, make the file at the default place your own: copy it, delete the original and rename the copy. `rm` may ask for confirmation; answer `y`:
+
+```text
+cd ~/.config/photosync
+cp config.yaml config.yaml.new
+rm config.yaml
+mv config.yaml.new config.yaml
+chmod 600 config.yaml
+photosync config validate
+```
+
+Copy someone else's file set by `--config` or `PHOTOSYNC_CONFIG` to your folder: `mkdir -p ~/.config/photosync`, then `cp <path> ~/.config/photosync/config.yaml` and `chmod 600 ~/.config/photosync/config.yaml`. Check the copy: `photosync config validate --config ~/.config/photosync/config.yaml`. If the `~/.config/photosync` folder is someone else's too and the original cannot be deleted, create your own file elsewhere in your home folder and name it with `--config`. If someone else's file cannot be read, delete it and write it again from the example in “Quick start”. Do not run photosync with `sudo`.
 
 ## Keys
 
@@ -100,7 +109,6 @@ This version only checks the values: none of them changes anything yet. The file
 | `albums_for_personal` | `true` | `true` or `false` |
 
 Values of `deletes`:
-
 - `none` — deletions are not carried over.
 - `quarantine` — the cloud file goes to quarantine for `sync.quarantine_keep_days` days, the Photos item to Recently Deleted.
 - `propagate` — the cloud file goes straight to the Disk trash, the Photos item to Recently Deleted.
@@ -134,7 +142,6 @@ At least one `targets` folder is required. Write the path with `/`, without `/` 
 ## Exclusions
 
 `sync.exclude` is a list of path patterns from the library folder in the cloud (`targets.personal` or `targets.shared`). The list applies to all clouds.
-
 - `*` — any characters within one name, `?` — one character, `[abc]` — one of the listed characters.
 - A pattern of several parts joined by `/` is compared with the start of a path. When a folder matches, everything inside it is excluded.
 - A `/` at the start or end of a pattern changes nothing. Letter case matters.
@@ -173,7 +180,6 @@ sync:
 - When an event has no description, the text before it is not written either: the folder is named by the date, such as `05-01`.
 
 `sync.path_template` sets the path of a file in the cloud. Fields:
-
 - `{event_path}` — the path of the event folder by the cloud template;
 - `{event}` — the last level of that path;
 - `{original_name}` — the file name in Photos;
@@ -191,9 +197,9 @@ photosync no longer takes these keys. Each one gives an error with a hint:
 
 ## Checking the file
 
-`photosync config validate` checks the file in two stages: first the YAML and the key names, then the values. Value errors show only once the first stage passes. So a new batch of errors may come after your fixes. The command finds up to 100 errors. As text it shows the first 20, then the line “Errors not shown: N”. The line “Errors not shown: N or more” means there may be more than 100 errors. JSON and YAML hold every error found. Exit code 0 means no errors. Exit code 1 means errors in the file, a missing or unreadable file, or a mistyped command. Permission warnings also go to stderr, before the errors, and do not change the exit code.
+`photosync config validate` checks the file in two stages: first the YAML and the key names, then the values. Value errors show only once the first stage passes. So a new batch of errors may come after your fixes. The command finds up to 100 errors. As text it shows the first 20, then the line “Errors not shown: N”. The line “Errors not shown: N or more” means there may be more than 100 errors. JSON and YAML hold every error found. Exit code 0 means no errors. Exit code 1 means errors in the file, a missing or unreadable file, or a mistyped command.
 
-Each error is a block of lines “Error”, “What to do” and sometimes “Details” with the value from the file. Blocks go to stderr, the summary line to stdout. The place of an error is the file name, the line number and the key; value errors have no line number. A value error of a cloud has “(cloud “name”)” after the key. An error of the whole file without a line number has “the whole file” instead of the key. The examples use files from the test folder of the repository; you will see the path to your file. The summary marks a path from `--config` or `PHOTOSYNC_CONFIG` with “(set by …)”. Below are a file with no errors (code 0), an unknown key (code 1) and a file others can change (code 0). The last one shows `<path to the file>` instead of the temporary path of the test:
+photosync writes to two streams: stdout for the result, stderr for messages; Terminal shows both. Each error is a block of lines “Error”, “What to do” and sometimes “Details” with the value from the file. Blocks go to stderr, the summary line to stdout. Permission warnings also go to stderr, before the errors, and do not change the exit code. The place of an error is the file name, the line number and the key; value errors have no line number. A value error of a cloud has “(cloud “name”)” after the key. An error of the whole file without a line number has “the whole file” instead of the key. The examples use files from the test folder of the repository; you will see the path to your file. The summary marks a path from `--config` or `PHOTOSYNC_CONFIG` with “(set by …)”. When the file is missing or cannot be read (no right to read it, or a folder at the path), the command says so in stderr with a hint; code 1. Below are a file with no errors (code 0), an unknown key (code 1), a file others can change (code 0) and no file at the default path (code 1). The third example shows `<path to the file>` instead of the temporary path of the test. In the last one `/Users/example` is the home folder; yours will differ:
 
 ```text
 $ photosync --lang en --config cmd/photosync/testdata/config/valid.yaml config validate
@@ -208,11 +214,6 @@ Warning: other users of this Mac can change the configuration file, and it decid
     chmod 600 <path to the file>
   Details: “0666”.
 Configuration file <path to the file> (set by --config) — no errors, warnings: 1
-```
-
-When the file is missing or cannot be read (no right to read it, or a folder at the path), the command says so in stderr with a hint; code 1. The example is a missing file at the default path. Here `/Users/example` is the home folder; yours will differ:
-
-```text
 $ photosync --lang en config validate
 Error: the configuration file /Users/example/.config/photosync/config.yaml does not exist.
   What to do: create /Users/example/.config/photosync/config.yaml from the example in docs/config.md or name another file with --config.
