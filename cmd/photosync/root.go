@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/Windemiatrix/photosync/internal/i18n"
 )
@@ -104,4 +105,42 @@ func helpText(c i18n.Catalog, cmd *cobra.Command) string {
 		fmt.Fprintf(&b, "\n%s\n", c.T("help.more"))
 	}
 	return b.String()
+}
+
+// langValue names its values in the help in place of the type "string".
+type langValue string
+
+func (v *langValue) String() string     { return string(*v) }
+func (v *langValue) Set(s string) error { *v = langValue(s); return nil }
+func (*langValue) Type() string         { return "ru|en" }
+
+// defineFlags serves cobra and the preview alike: both read argv the same way.
+func defineFlags(persistent, local *pflag.FlagSet, c i18n.Catalog) {
+	persistent.BoolP("help", "h", false, c.T("flag.help"))
+	persistent.Var(new(langValue), "lang", c.T("flag.lang"))
+	persistent.Bool("no-color", false, c.T("flag.no_color"))
+	local.Bool("version", false, c.T("flag.version"))
+}
+
+// previewFlags reads argv first: cobra's messages need the language and color.
+func previewFlags(args []string) *pflag.FlagSet {
+	flags := pflag.NewFlagSet("photosync", pflag.ContinueOnError)
+	flags.ParseErrorsAllowlist.UnknownFlags = true
+	flags.SetOutput(io.Discard)
+	defineFlags(flags, flags, i18n.Catalog{})
+	_ = flags.Parse(args) // cobra reports the same error with its command
+	return flags
+}
+
+func language(flags *pflag.FlagSet, getenv func(string) string) (string, error) {
+	lang, source := getenv("PHOTOSYNC_LANG"), "PHOTOSYNC_LANG"
+	if f := flags.Lookup("lang"); f.Changed {
+		lang, source = f.Value.String(), "--lang"
+	} else if lang == "" {
+		return "ru", nil
+	}
+	if lang != "ru" && lang != "en" {
+		return "", usageError{key: "err.cli.lang_invalid", args: []any{i18n.Escape(lang), source}}
+	}
+	return lang, nil
 }
