@@ -48,10 +48,9 @@
 
    ```sh
    photosync version
-   photosync doctor
    ```
 
-Бинарник подписан только ad-hoc подписью, без подписи Apple и нотаризации. Процесс, запущенный через LaunchAgent, после обновления может заново запросить доступ к «Фото» (при запуске из терминала право сохраняется): это ожидаемо, `photosync doctor` покажет состояние.
+Бинарник подписан только ad-hoc подписью, без подписи Apple и нотаризации. Процесс, запущенный через LaunchAgent, после обновления может заново запросить доступ к «Фото» (при запуске из терминала право сохраняется): это ожидаемо.
 
 Список изменений ниже — на английском: он собран из заголовков PR.
 
@@ -107,9 +106,8 @@ Requires macOS 13 or newer; the archive is universal, for Apple Silicon and Inte
 
    ```sh
    photosync version
-   photosync doctor
    ```
 
-The binary has only an ad-hoc signature: it is not signed by Apple or notarized. A process started by a LaunchAgent may ask for Photos access again after an update (the permission is kept when run from a terminal): this is expected, and `photosync doctor` shows the state.
+The binary has only an ad-hoc signature: it is not signed by Apple or notarized. A process started by a LaunchAgent may ask for Photos access again after an update (the permission is kept when run from a terminal): this is expected.
 
 The change list below is in English: it is built from PR titles.
