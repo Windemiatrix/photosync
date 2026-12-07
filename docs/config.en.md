@@ -58,7 +58,7 @@ photosync picks the language in this order: `--lang`, `PHOTOSYNC_LANG`, the `lan
 
 ## File permissions
 
-The file decides what photosync will change in Photos and in the cloud. Only you should be able to change it: `chmod 600 ~/.config/photosync/config.yaml`. The owner of the file is the user who runs photosync. Do not run photosync with `sudo`. This version does not check the permissions of the file.
+The file decides what photosync will change in Photos and in the cloud. Only you should be able to change it: `chmod 600 ~/.config/photosync/config.yaml`. The owner of the file is the user who runs photosync. `config validate` warns when others can change the file. If other users of the Mac can change it, the command prints the ready fix `chmod 600 <path>`. If the owner of the file is not you, make the default file your own: copy it, delete the original and put the copy in its place. If it cannot be read, delete it and write it again from docs/config.md. Copy a file set by `--config` or `PHOTOSYNC_CONFIG` to your home folder and name the copy with `--config`. If the file name holds invisible characters, the command is printed in escaped form; better rename such a file. Do not run photosync with `sudo`.
 
 ## Keys
 
@@ -153,14 +153,7 @@ sync:
 
 ## Templates
 
-`sync.templates.photos` and `sync.templates.cloud` are lists of levels, one string per level. In Photos the levels are folders, and the last level is the album of the event. In the cloud each level is one folder. The template defaults are below; `sync.templates.names` is empty by default.
-
-```yaml
-sync:
-  templates:
-    photos: ["{YYYY}", "{MM}/{DD} {Description}"]
-    cloud: ["{YYYY}", "{MM}-{DD} - {Description}"]
-```
+`sync.templates.photos` and `sync.templates.cloud` are lists of levels, one string per level. In Photos the levels are folders, and the last level is the album of the event. In the cloud each level is one folder. Defaults: `photos: ["{YYYY}", "{MM}/{DD} {Description}"]`, `cloud: ["{YYYY}", "{MM}-{DD} - {Description}"]`, `names` empty.
 
 | Field | What it writes |
 |---|---|
@@ -191,7 +184,6 @@ The template starts with `{event_path}/`, with no `/` after it. The `config vali
 ## Removed keys
 
 photosync no longer takes these keys. Each one gives an error with a hint:
-
 - `sync.untitled_event` — an event with no description is named by its date only, such as `05-01`; delete the line.
 - `sync.albums_root` — there is no albums folder; `sync.templates` sets the layout.
 - `sync.album_template` — `sync.templates.photos` sets the album, `sync.templates.cloud` the cloud folder.
@@ -199,17 +191,23 @@ photosync no longer takes these keys. Each one gives an error with a hint:
 
 ## Checking the file
 
-`photosync config validate` checks the file in two stages: first the YAML and the key names, then the values. Value errors show only once the first stage passes. So a new batch of errors may come after your fixes. One run shows at most 100 errors. Exit code 0 means no errors. Exit code 1 means errors in the file, a missing or unreadable file, or a mistyped command.
+`photosync config validate` checks the file in two stages: first the YAML and the key names, then the values. Value errors show only once the first stage passes. So a new batch of errors may come after your fixes. One run shows at most 100 errors. Exit code 0 means no errors. Exit code 1 means errors in the file, a missing or unreadable file, or a mistyped command. Permission warnings also go to stderr, before the errors, and do not change the exit code.
 
-Each error is a block of lines “Error”, “What to do” and sometimes “Details” with the value from the file. Blocks go to stderr, the summary line to stdout. The place of an error is the file name, the line number and the key; value errors have no line number. The examples use files from the test folder of the repository; you will see the path to your file. A file with no errors (code 0) and an unknown key (code 1):
+Each error is a block of lines “Error”, “What to do” and sometimes “Details” with the value from the file. Blocks go to stderr, the summary line to stdout. The place of an error is the file name, the line number and the key; value errors have no line number. The examples use files from the test folder of the repository; you will see the path to your file. The summary marks a path from `--config` or `PHOTOSYNC_CONFIG` with “(set by …)”. Below are a file with no errors (code 0), an unknown key (code 1) and a file others can change (code 0). The last one shows `<path to the file>` instead of the temporary path of the test:
 
 ```text
 $ photosync --lang en --config cmd/photosync/testdata/config/valid.yaml config validate
-Configuration file cmd/photosync/testdata/config/valid.yaml — no errors
+Configuration file cmd/photosync/testdata/config/valid.yaml (set by --config) — no errors
 $ photosync --lang en --config cmd/photosync/testdata/config/unknown-key.yaml config validate
 Error: unknown-key.yaml:2, sync.polices: this version has no such key.
   What to do: check the spelling in docs/config.md or delete the line.
-Configuration file cmd/photosync/testdata/config/unknown-key.yaml — errors: 1
+Configuration file cmd/photosync/testdata/config/unknown-key.yaml (set by --config) — errors: 1
+$ photosync --lang en config validate --config <path to the file>
+Warning: other users of this Mac can change the configuration file, and it decides what photosync changes in Photos and in the cloud.
+  What to do: allow reading and writing to yourself only — run the command below in Terminal.
+    chmod 600 <path to the file>
+  Details: “0666”.
+Configuration file <path to the file> (set by --config) — no errors, warnings: 1
 ```
 
 No file at the default path, code 1. Here `/Users/example` is the home folder; yours will differ:
@@ -242,8 +240,9 @@ Error: bad-value.yaml, sync.policies.conflict: there is no such conflict policy.
       "message": "there is no such conflict policy",
       "fix": "write “remote_wins”, “icloud_wins”, “ask” or “skip”"
     }
-  ]
+  ],
+  "warnings": []
 }
 ```
 
-With no errors, `errors` is an empty list `[]`. `code` does not depend on the output language; `message` and `fix` are in the output language. `params.line` is 0 when the line number is unknown. A script checks the exit code first, then reads the `errors` key. Errors before the file is read, a missing or unreadable file, come as text in stderr.
+With no errors, `errors` is an empty list `[]`. `warnings` holds warnings with the same fields; with none, it is `[]`. A permissions warning also has `fix_command`, the ready fix command; an owner warning has none. `code` does not depend on the output language; `message` and `fix` are in the output language. `params.line` is 0 when the line number is unknown. A script checks the exit code first, then reads the `errors` key. Errors before the file is read, a missing or unreadable file, come as text in stderr.

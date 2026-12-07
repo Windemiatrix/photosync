@@ -522,40 +522,41 @@ func TestConfigPath(t *testing.T) {
 	const home = "/home/u"
 	const byDefault = "/home/u/.config/photosync/config.yaml"
 	fromVar := map[string]string{"PHOTOSYNC_CONFIG": "/b/c.yaml"}
+	const flag, variable = "--config", "PHOTOSYNC_CONFIG"
 	tests := []struct {
-		name string
-		args []string
-		vars map[string]string
-		home string
-		want string
+		name         string
+		args         []string
+		vars         map[string]string
+		home         string
+		want, source string
 	}{
-		{name: "flag", args: []string{"--config", "/a/c.yaml"}, home: home, want: "/a/c.yaml"},
-		{name: "flag with =", args: []string{"--config=/a/c.yaml"}, home: home, want: "/a/c.yaml"},
-		{name: "flag after the command", args: []string{"version", "--config=/a/c.yaml"}, home: home, want: "/a/c.yaml"},
-		{name: "variable", vars: fromVar, home: home, want: "/b/c.yaml"},
-		{name: "flag beats the variable", args: []string{"--config", "/a/c.yaml"}, vars: fromVar, home: home, want: "/a/c.yaml"},
-		{name: "empty flag, variable", args: []string{"--config="}, vars: fromVar, home: home, want: "/b/c.yaml"},
+		{name: "flag", args: []string{"--config", "/a/c.yaml"}, home: home, want: "/a/c.yaml", source: flag},
+		{name: "flag with =", args: []string{"--config=/a/c.yaml"}, home: home, want: "/a/c.yaml", source: flag},
+		{name: "flag after the command", args: []string{"version", "--config=/a/c.yaml"}, home: home, want: "/a/c.yaml", source: flag},
+		{name: "variable", vars: fromVar, home: home, want: "/b/c.yaml", source: variable},
+		{name: "flag beats the variable", args: []string{"--config", "/a/c.yaml"}, vars: fromVar, home: home, want: "/a/c.yaml", source: flag},
+		{name: "empty flag, variable", args: []string{"--config="}, vars: fromVar, home: home, want: "/b/c.yaml", source: variable},
 		{name: "empty flag, no variable", args: []string{"--config="}, home: home, want: byDefault},
 		{name: "empty variable", vars: map[string]string{"PHOTOSYNC_CONFIG": ""}, home: home, want: byDefault},
 		{name: "default", home: home, want: byDefault},
-		{name: "relative flag", args: []string{"--config", "rel.yaml"}, home: home, want: "rel.yaml"},
-		{name: "tilde stays", args: []string{"--config", "~/c.yaml"}, home: home, want: "~/c.yaml"},
+		{name: "relative flag", args: []string{"--config", "rel.yaml"}, home: home, want: "rel.yaml", source: flag},
+		{name: "tilde stays", args: []string{"--config", "~/c.yaml"}, home: home, want: "~/c.yaml", source: flag},
 		{name: "not a flag after --", args: []string{"version", "--", "--config", "/a/c.yaml"}, home: home, want: byDefault},
 		{name: "no home", want: ""},
 		{name: "relative home", home: "rel", want: ""},
 		{name: "dot as home", home: ".", want: ""},
-		{name: "no home, flag", args: []string{"--config", "/a/c.yaml"}, want: "/a/c.yaml"},
-		{name: "no home, variable", vars: fromVar, want: "/b/c.yaml"},
-		{name: "relative home, flag", args: []string{"--config", "/a/c.yaml"}, home: "rel", want: "/a/c.yaml"},
-		{name: "relative home, variable", vars: fromVar, home: "rel", want: "/b/c.yaml"},
+		{name: "no home, flag", args: []string{"--config", "/a/c.yaml"}, want: "/a/c.yaml", source: flag},
+		{name: "no home, variable", vars: fromVar, want: "/b/c.yaml", source: variable},
+		{name: "relative home, flag", args: []string{"--config", "/a/c.yaml"}, home: "rel", want: "/a/c.yaml", source: flag},
+		{name: "relative home, variable", vars: fromVar, home: "rel", want: "/b/c.yaml", source: variable},
 		{name: "no home, empty flag", args: []string{"--config="}, want: ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := configPath(previewFlags(tt.args), func(key string) string { return tt.vars[key] }, tt.home)
-			if got != tt.want {
-				t.Errorf("configPath(%q, %q, %q) = %q, want %q", tt.args, tt.vars, tt.home, got, tt.want)
+			got, source := configPath(previewFlags(tt.args), func(key string) string { return tt.vars[key] }, tt.home)
+			if got != tt.want || source != tt.source {
+				t.Errorf("configPath(%q, %q, %q) = %q, %q; want %q, %q", tt.args, tt.vars, tt.home, got, source, tt.want, tt.source)
 			}
 		})
 	}
