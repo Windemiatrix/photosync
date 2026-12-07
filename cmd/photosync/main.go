@@ -33,11 +33,14 @@ type env struct {
 	stderrTTY       bool
 	version, commit string
 	info            *debug.BuildInfo
+	home            string // os.UserHomeDir; "" when it fails
 }
 
 func main() {
 	info, _ := debug.ReadBuildInfo()
+	home, _ := os.UserHomeDir()
 	os.Exit(run(env{
+		home:      home,
 		args:      os.Args[1:],
 		getenv:    os.Getenv,
 		stdout:    os.Stdout,
@@ -53,7 +56,7 @@ func run(e env) int {
 	flags := previewFlags(e.args)
 	noColor, _ := flags.GetBool("no-color")
 	color := e.stderrTTY && !noColor && e.getenv("NO_COLOR") == "" && e.getenv("TERM") != "dumb"
-	lang, err := language(flags, e.getenv)
+	lang, err := language(flags, e.getenv, configPath(flags, e.getenv, e.home))
 	if err != nil {
 		// The language is unknown, so the user may read either of the two.
 		printError(e.stderr, i18n.New("ru"), color, err)

@@ -213,7 +213,8 @@ var ru = map[string]string{
 
 	"flag.help":     "показать справку",
 	"flag.version":  "показать версию (то же, что photosync version)",
-	"flag.lang":     "язык справки и сообщений (иначе PHOTOSYNC_LANG, затем ru)",
+	"flag.config":   "путь к файлу конфигурации (иначе PHOTOSYNC_CONFIG)",
+	"flag.lang":     "язык интерфейса (иначе PHOTOSYNC_LANG, lang: в файле, ru)",
 	"flag.no_color": "не раскрашивать вывод (так же действует NO_COLOR)",
 	"flag.output":   "формат вывода: text (по умолчанию), table, json или yaml",
 

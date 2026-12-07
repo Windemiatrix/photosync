@@ -359,16 +359,18 @@ var versionHelp = map[string]string{
 		"и архитектуру. Приложите эту строку к сообщению об ошибке.\n\n" +
 		"Использование:\n  photosync version [флаги]\n\n" +
 		"Флаги для всех команд:\n" +
+		"      --config       путь к файлу конфигурации (иначе PHOTOSYNC_CONFIG)\n" +
 		"  -h, --help         показать справку\n" +
-		"      --lang ru|en   язык справки и сообщений (иначе PHOTOSYNC_LANG, затем ru)\n" +
+		"      --lang ru|en   язык интерфейса (иначе PHOTOSYNC_LANG, lang: в файле, ru)\n" +
 		"      --no-color     не раскрашивать вывод (так же действует NO_COLOR)\n" +
 		"      --output       формат вывода: text (по умолчанию), table, json или yaml\n",
 	"en": "Prints the photosync version, commit, Go version, system and\n" +
 		"architecture on one line. Attach this line to a bug report.\n\n" +
 		"Usage:\n  photosync version [flags]\n\n" +
 		"Flags for all commands:\n" +
+		"      --config       path to the configuration file (else PHOTOSYNC_CONFIG)\n" +
 		"  -h, --help         show help\n" +
-		"      --lang ru|en   help and message language (else PHOTOSYNC_LANG, then ru)\n" +
+		"      --lang ru|en   UI language (else PHOTOSYNC_LANG, lang: in the file, ru)\n" +
 		"      --no-color     do not color the output (NO_COLOR does the same)\n" +
 		"      --output       output format: text (default), table, json or yaml\n",
 }
@@ -406,15 +408,46 @@ func langErr(value, source string) usageError {
 	return usageError{key: "err.cli.lang_invalid", args: []any{value, source}}
 }
 
+func writeConfig(t *testing.T, path, data string) string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// The paths are made in the subtest, whose t owns the folder.
+func fileWith(data string) func(*testing.T) string {
+	return func(t *testing.T) string {
+		t.Helper()
+		return writeConfig(t, filepath.Join(t.TempDir(), "config.yaml"), data)
+	}
+}
+
+func missingFile(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(t.TempDir(), "config.yaml")
+}
+
+func folder(t *testing.T) string {
+	t.Helper()
+	return t.TempDir()
+}
+
 func TestLanguage(t *testing.T) {
 	t.Parallel()
 
 	ruVar := map[string]string{"PHOTOSYNC_LANG": "ru"}
 	enVar := map[string]string{"PHOTOSYNC_LANG": "en"}
+	enFile := fileWith("lang: en\n")
 	tests := []struct {
 		name    string
 		args    []string
 		vars    map[string]string
+		path    func(*testing.T) string // nil: no path
 		want    string
 		wantErr usageError
 	}{
@@ -435,11 +468,40 @@ func TestLanguage(t *testing.T) {
 		{name: "unknown flag value, valid variable", args: []string{"--lang", "de"}, vars: enVar, wantErr: langErr("de", "--lang")},
 		{name: "upper case", args: []string{"--lang", "EN"}, wantErr: langErr("EN", "--lang")},
 		{name: "unknown variable", vars: map[string]string{"PHOTOSYNC_LANG": "de"}, wantErr: langErr("de", "PHOTOSYNC_LANG")},
+
+		{name: "file", path: enFile, want: "en"},
+		{name: "file ru", path: fileWith("lang: ru\n"), want: "ru"},
+		{name: "file without lang", path: fileWith("sync: {}\n"), want: "ru"},
+		{name: "empty file", path: fileWith(""), want: "ru"},
+		{name: "flag ru beats the file", args: []string{"--lang", "ru"}, path: enFile, want: "ru"},
+		{name: "variable ru beats the file", vars: ruVar, path: enFile, want: "ru"},
+		{name: "flag en beats a file ru", args: []string{"--lang", "en"}, path: fileWith("lang: ru\n"), want: "en"},
+		{name: "variable en beats a file ru", vars: enVar, path: fileWith("lang: ru\n"), want: "en"},
+		{name: "unknown flag value, file en", args: []string{"--lang", "de"}, path: enFile, wantErr: langErr("de", "--lang")},
+		{name: "unknown variable, file en", vars: map[string]string{"PHOTOSYNC_LANG": "de"}, path: enFile, wantErr: langErr("de", "PHOTOSYNC_LANG")},
+		{name: "unknown key", path: fileWith("lang: en\nbogus: 1\n"), want: "en"},
+		{name: "unknown key before lang", path: fileWith("bogus: 1\nlang: en\n"), want: "en"},
+		{name: "removed key", path: fileWith("lang: en\nsync:\n  albums_root: x\n"), want: "en"},
+		{name: "wrong kind of another key", path: fileWith("lang: en\nsync:\n  settle_minutes: ten\n"), want: "en"},
+		{name: "repeated key", path: fileWith("lang: en\nlang: ru\n"), want: "en"},
+		{name: "unknown language in the file", path: fileWith("lang: de\n"), want: "ru"},
+		{name: "unknown language and an unknown key", path: fileWith("lang: de\nbogus: 1\n"), want: "ru"},
+		{name: "upper case in the file", path: fileWith("lang: EN\n"), want: "ru"},
+		{name: "list for lang", path: fileWith("lang: [en]\n"), want: "ru"},
+		{name: "syntax error", path: fileWith("lang: en\nsync: [\n"), want: "ru"},
+		{name: "second document", path: fileWith("lang: en\n---\nlang: en\n"), want: "ru"},
+		{name: "missing file", path: missingFile, want: "ru"},
+		{name: "folder", path: folder, want: "ru"},
+		{name: "empty path", path: func(*testing.T) string { return "" }, want: "ru"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := language(previewFlags(tt.args), func(key string) string { return tt.vars[key] })
+			var path string
+			if tt.path != nil {
+				path = tt.path(t)
+			}
+			got, err := language(previewFlags(tt.args), func(key string) string { return tt.vars[key] }, path)
 			if tt.wantErr.key != "" {
 				var ue usageError
 				if !errors.As(err, &ue) || !reflect.DeepEqual(ue, tt.wantErr) {
@@ -449,6 +511,189 @@ func TestLanguage(t *testing.T) {
 			}
 			if err != nil || got != tt.want {
 				t.Errorf("language(%q) = %q, %v; want %q, nil", tt.args, got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestConfigPath(t *testing.T) {
+	t.Parallel()
+
+	const home = "/home/u"
+	const byDefault = "/home/u/.config/photosync/config.yaml"
+	fromVar := map[string]string{"PHOTOSYNC_CONFIG": "/b/c.yaml"}
+	tests := []struct {
+		name string
+		args []string
+		vars map[string]string
+		home string
+		want string
+	}{
+		{name: "flag", args: []string{"--config", "/a/c.yaml"}, home: home, want: "/a/c.yaml"},
+		{name: "flag with =", args: []string{"--config=/a/c.yaml"}, home: home, want: "/a/c.yaml"},
+		{name: "flag after the command", args: []string{"version", "--config=/a/c.yaml"}, home: home, want: "/a/c.yaml"},
+		{name: "variable", vars: fromVar, home: home, want: "/b/c.yaml"},
+		{name: "flag beats the variable", args: []string{"--config", "/a/c.yaml"}, vars: fromVar, home: home, want: "/a/c.yaml"},
+		{name: "empty flag, variable", args: []string{"--config="}, vars: fromVar, home: home, want: "/b/c.yaml"},
+		{name: "empty flag, no variable", args: []string{"--config="}, home: home, want: byDefault},
+		{name: "empty variable", vars: map[string]string{"PHOTOSYNC_CONFIG": ""}, home: home, want: byDefault},
+		{name: "default", home: home, want: byDefault},
+		{name: "relative flag", args: []string{"--config", "rel.yaml"}, home: home, want: "rel.yaml"},
+		{name: "tilde stays", args: []string{"--config", "~/c.yaml"}, home: home, want: "~/c.yaml"},
+		{name: "not a flag after --", args: []string{"version", "--", "--config", "/a/c.yaml"}, home: home, want: byDefault},
+		{name: "no home", want: ""},
+		{name: "relative home", home: "rel", want: ""},
+		{name: "dot as home", home: ".", want: ""},
+		{name: "no home, flag", args: []string{"--config", "/a/c.yaml"}, want: "/a/c.yaml"},
+		{name: "no home, variable", vars: fromVar, want: "/b/c.yaml"},
+		{name: "relative home, flag", args: []string{"--config", "/a/c.yaml"}, home: "rel", want: "/a/c.yaml"},
+		{name: "relative home, variable", vars: fromVar, home: "rel", want: "/b/c.yaml"},
+		{name: "no home, empty flag", args: []string{"--config="}, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := configPath(previewFlags(tt.args), func(key string) string { return tt.vars[key] }, tt.home)
+			if got != tt.want {
+				t.Errorf("configPath(%q, %q, %q) = %q, want %q", tt.args, tt.vars, tt.home, got, tt.want)
+			}
+		})
+	}
+}
+
+// The language comes from the file at every place that names it, and the help
+// shows it in the golden.
+func TestConfigFileLanguage(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		setup func(t *testing.T) (args []string, vars map[string]string, home string)
+		lang  string
+	}{
+		{"--config", func(t *testing.T) ([]string, map[string]string, string) {
+			return []string{"--config", fileWith("lang: en\n")(t), "--help"}, nil, ""
+		}, "en"},
+		{"--config=", func(t *testing.T) ([]string, map[string]string, string) {
+			return []string{"--config=" + fileWith("lang: en\n")(t), "--help"}, nil, ""
+		}, "en"},
+		{"--config after help", func(t *testing.T) ([]string, map[string]string, string) {
+			return []string{"help", "--config", fileWith("lang: en\n")(t)}, nil, ""
+		}, "en"},
+		{"PHOTOSYNC_CONFIG", func(t *testing.T) ([]string, map[string]string, string) {
+			return []string{"--help"}, map[string]string{"PHOTOSYNC_CONFIG": fileWith("lang: en\n")(t)}, ""
+		}, "en"},
+		{"flag beats the variable", func(t *testing.T) ([]string, map[string]string, string) {
+			vars := map[string]string{"PHOTOSYNC_CONFIG": fileWith("lang: en\n")(t)}
+			return []string{"--config", fileWith("lang: ru\n")(t), "--help"}, vars, ""
+		}, "ru"},
+		{"variable beats the default file", func(t *testing.T) ([]string, map[string]string, string) {
+			home := t.TempDir()
+			writeConfig(t, filepath.Join(home, ".config", "photosync", "config.yaml"), "lang: ru\n")
+			return []string{"--help"}, map[string]string{"PHOTOSYNC_CONFIG": fileWith("lang: en\n")(t)}, home
+		}, "en"},
+		{"default file", func(t *testing.T) ([]string, map[string]string, string) {
+			home := t.TempDir()
+			writeConfig(t, filepath.Join(home, ".config", "photosync", "config.yaml"), "lang: en\n")
+			return []string{"--help"}, nil, home
+		}, "en"},
+		{"--lang beats the file", func(t *testing.T) ([]string, map[string]string, string) {
+			return []string{"--lang", "ru", "--config", fileWith("lang: en\n")(t), "--help"}, nil, ""
+		}, "ru"},
+		{"PHOTOSYNC_LANG beats the file", func(t *testing.T) ([]string, map[string]string, string) {
+			return []string{"--config", fileWith("lang: ru\n")(t), "--help"}, map[string]string{"PHOTOSYNC_LANG": "en"}, ""
+		}, "en"},
+		{"unknown key in the file", func(t *testing.T) ([]string, map[string]string, string) {
+			return []string{"--config", fileWith("lang: en\nbogus: 1\n")(t), "--help"}, nil, ""
+		}, "en"},
+		{"syntax error in the file", func(t *testing.T) ([]string, map[string]string, string) {
+			return []string{"--config", fileWith("lang: en\nsync: [\n")(t), "--help"}, nil, ""
+		}, "ru"},
+		{"no file", func(t *testing.T) ([]string, map[string]string, string) {
+			return []string{"--config", missingFile(t), "--help"}, nil, ""
+		}, "ru"},
+		{"no file in the default place", func(t *testing.T) ([]string, map[string]string, string) {
+			return []string{"--help"}, nil, t.TempDir()
+		}, "ru"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			args, vars, home := tt.setup(t)
+			all := maps.Clone(colorTerm)
+			maps.Copy(all, vars)
+			e, stdout, stderr := testEnv(args, all, true)
+			e.home = home
+			if code := run(e); code != 0 {
+				t.Errorf("exit code = %d, want 0", code)
+			}
+			if stderr.Len() != 0 {
+				t.Errorf("stderr = %q, want empty", stderr.String())
+			}
+			if got, want := stdout.String(), golden(t, "help."+tt.lang+".golden"); got != want {
+				t.Errorf("stdout = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// The file is read for the language only: its faults are for config validate,
+// and version must stay quiet about them, whatever the file holds.
+func TestConfigFileFaultsAreQuiet(t *testing.T) {
+	t.Parallel()
+
+	evilKey := `"\e[31m` + rlo + `\x9b` + marker + `"`
+	files := map[string]string{
+		"evil key":               evilKey + ": 1\n",
+		"evil key and syntax":    evilKey + ": 1\nsync: [\n",
+		"evil key under lang en": "lang: en\n" + evilKey + ": " + marker + "\n",
+		"marker as a value":      "lang: en\nsync:\n  settle_minutes: " + marker + "\n",
+	}
+	line := "photosync v1.2.3 (commit abc123, " + goPart + ", CGO_ENABLED=1)\n"
+	for name, data := range files {
+		for _, viaVar := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/variable=%t", name, viaVar), func(t *testing.T) {
+				t.Parallel()
+				path := fileWith(data)(t)
+				args, vars := []string{"version", "--config", path}, colorTerm
+				if viaVar {
+					args, vars = []string{"version"}, map[string]string{"PHOTOSYNC_CONFIG": path, "TERM": "xterm-256color"}
+				}
+				e, stdout, stderr := testEnv(args, vars, true)
+				if code := run(e); code != 0 {
+					t.Errorf("exit code = %d, want 0", code)
+				}
+				if got := stdout.String(); got != line {
+					t.Errorf("stdout = %q, want %q", got, line)
+				}
+				if stderr.Len() != 0 {
+					t.Errorf("stderr = %q, want empty", stderr.String())
+				}
+			})
+		}
+	}
+}
+
+// A relative home would put the file in the current directory; the test is not
+// parallel because Chdir changes it for the whole process.
+func TestConfigPathRelativeHome(t *testing.T) {
+	want := golden(t, "help.ru.golden")
+	dir := t.TempDir()
+	t.Chdir(dir)
+	writeConfig(t, filepath.Join(dir, "rel", ".config", "photosync", "config.yaml"), "lang: en\n")
+	writeConfig(t, filepath.Join(dir, ".config", "photosync", "config.yaml"), "lang: en\n")
+	for _, home := range []string{"", ".", "rel", "./rel"} {
+		t.Run(home, func(t *testing.T) {
+			e, stdout, stderr := testEnv([]string{"--help"}, colorTerm, true)
+			e.home = home
+			if code := run(e); code != 0 {
+				t.Errorf("exit code = %d, want 0", code)
+			}
+			if stderr.Len() != 0 {
+				t.Errorf("stderr = %q, want empty", stderr.String())
+			}
+			if got := stdout.String(); got != want {
+				t.Errorf("stdout = %q, want %q", got, want)
 			}
 		})
 	}
