@@ -241,4 +241,34 @@ var en = map[string]string{
 	"ui.msg.fix":     "What to do:",
 	"ui.msg.details": "Details:",
 	"ui.msg.line":    "%[1]s %[2]s.",
+
+	"help.config.short": "work with the configuration file",
+	"help.config.long":  "Commands for the configuration file. docs/config.md describes its keys\nand their values.",
+	"help.config.usage": "photosync config <command> [flags]",
+
+	"help.config.validate.short": "check the configuration file",
+	"help.config.validate.long":  "Checks the configuration file: the YAML, the key names and their values.\nSome errors show only once the others are fixed.\nThe file comes from --config, else from PHOTOSYNC_CONFIG, else it is\n~/.config/photosync/config.yaml.\nExit code 0: no errors; 1: errors, or the file is missing or unreadable.\ndocs/config.md describes the keys and their values.",
+	"help.config.validate.usage": "photosync config validate [flags]",
+
+	"err.config_file.home_unknown":     "the home folder is unknown, and the default configuration file is in it",
+	"err.config_file.home_unknown.fix": "give the full path of the file with --config or in PHOTOSYNC_CONFIG",
+
+	"err.config_file.missing":     "the configuration file %[1]s does not exist",
+	"err.config_file.missing.fix": "create %[1]s from the example in docs/config.md or name another file with --config",
+
+	"err.config_file.unreadable":     "the configuration file %[1]s cannot be read",
+	"err.config_file.unreadable.fix": "check that %[1]s is a file, not a folder, and that you may read it",
+
+	"ui.config.value":           "“%[1]s”",
+	"ui.config.ok":              "Configuration file %[1]s — no errors",
+	"ui.config.failed":          "Configuration file %[1]s — errors: %[2]s",
+	"ui.config.ok_warnings":     "Configuration file %[1]s — no errors, warnings: %[2]s",
+	"ui.config.failed_warnings": "Configuration file %[1]s — errors: %[2]s, warnings: %[3]s",
+	"ui.config.source":          "%[1]s (set by %[2]s)",
+	"ui.config.whole_file":      "the whole file",
+	"ui.config.remote_name":     "(cloud “%[1]s”)",
+	"ui.config.more":            "Errors not shown: %[1]s",
+	"ui.config.more_cap":        "Errors not shown: %[1]s or more",
+
+	"ui.msg.warning": "Warning:",
 }

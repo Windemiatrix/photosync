@@ -243,4 +243,34 @@ var ru = map[string]string{
 	"ui.msg.fix":     "Что делать:",
 	"ui.msg.details": "Подробности:",
 	"ui.msg.line":    "%[1]s %[2]s.",
+
+	"help.config.short": "работать с файлом конфигурации",
+	"help.config.long":  "Команды для файла конфигурации. Ключи файла и их значения описаны\nв docs/config.md.",
+	"help.config.usage": "photosync config <команда> [флаги]",
+
+	"help.config.validate.short": "проверить файл конфигурации",
+	"help.config.validate.long":  "Проверяет файл конфигурации: YAML, имена ключей и их значения.\nЧасть ошибок видна только после того, как исправлены остальные.\nФайл берётся из --config, иначе из PHOTOSYNC_CONFIG, иначе это\n~/.config/photosync/config.yaml.\nКод возврата 0 — ошибок нет; 1 — есть ошибки, файл не найден или не читается.\nКлючи и их значения описаны в docs/config.md.",
+	"help.config.validate.usage": "photosync config validate [флаги]",
+
+	"err.config_file.home_unknown":     "не удалось узнать домашнюю папку, а файл конфигурации по умолчанию лежит в ней",
+	"err.config_file.home_unknown.fix": "укажите полный путь к файлу флагом --config или в PHOTOSYNC_CONFIG",
+
+	"err.config_file.missing":     "файл конфигурации %[1]s не найден",
+	"err.config_file.missing.fix": "создайте %[1]s по образцу из docs/config.md или укажите другой файл флагом --config",
+
+	"err.config_file.unreadable":     "файл конфигурации %[1]s не читается",
+	"err.config_file.unreadable.fix": "проверьте, что %[1]s — файл, а не папка, и что у вас есть право его читать",
+
+	"ui.config.value":           "«%[1]s»",
+	"ui.config.ok":              "Файл конфигурации %[1]s — ошибок нет",
+	"ui.config.failed":          "Файл конфигурации %[1]s — ошибок: %[2]s",
+	"ui.config.ok_warnings":     "Файл конфигурации %[1]s — ошибок нет, предупреждений: %[2]s",
+	"ui.config.failed_warnings": "Файл конфигурации %[1]s — ошибок: %[2]s, предупреждений: %[3]s",
+	"ui.config.source":          "%[1]s (задан %[2]s)",
+	"ui.config.whole_file":      "весь файл",
+	"ui.config.remote_name":     "(облако «%[1]s»)",
+	"ui.config.more":            "Не показано ошибок: %[1]s",
+	"ui.config.more_cap":        "Не показано ошибок: %[1]s или больше",
+
+	"ui.msg.warning": "Предупреждение:",
 }
