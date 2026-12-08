@@ -27,4 +27,9 @@ var (
 	// ErrNotEmpty is returned when a directory to remove is not empty; nothing
 	// was removed.
 	ErrNotEmpty = errors.New("domain: the directory is not empty")
+	// ErrUnsafePermissions is returned when a file of secrets or its directory
+	// could be read or changed by another user, or is not a plain file or
+	// directory of the user; nothing was read from it. It is wrapped with the
+	// path of the file or the directory at fault.
+	ErrUnsafePermissions = errors.New("domain: the file is open to other users")
 )

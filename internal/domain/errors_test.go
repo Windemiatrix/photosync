@@ -22,6 +22,7 @@ func TestBoundaryErrors(t *testing.T) {
 		{"ErrNotFound", domain.ErrNotFound},
 		{"ErrExists", domain.ErrExists},
 		{"ErrNotEmpty", domain.ErrNotEmpty},
+		{"ErrUnsafePermissions", domain.ErrUnsafePermissions},
 	}
 	for i, a := range errs {
 		if a.err == nil {
