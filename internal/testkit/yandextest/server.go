@@ -24,6 +24,9 @@ type Server struct {
 	mu        sync.Mutex
 	log       []Request
 	intercept Interceptor
+	answers   []string
+	codes     map[string][]string
+	issued    []string
 }
 
 // Request is a request as it reached either listener; Header is as it was
@@ -42,7 +45,7 @@ type Interceptor func(w http.ResponseWriter, r *http.Request, next http.Handler)
 
 // New starts a Server whose listeners close when t ends.
 func New(t testing.TB) *Server {
-	s := &Server{ClientID: canary.Marker(), ClientSecret: canary.Marker()}
+	s := &Server{ClientID: canary.Marker(), ClientSecret: canary.Marker(), codes: map[string][]string{}}
 	h := http.HandlerFunc(s.serve)
 	s.API = httptest.NewServer(h)
 	t.Cleanup(s.API.Close)
@@ -101,8 +104,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	f(w, r, http.HandlerFunc(s.route))
 }
 
-func (s *Server) route(w http.ResponseWriter, _ *http.Request) {
-	restError(w, http.StatusNotFound, "NotFoundError")
+func (s *Server) route(w http.ResponseWriter, r *http.Request) {
+	switch {
+	case r.Method == http.MethodPost && r.URL.Path == "/device/code":
+		s.deviceCode(w, r)
+	case r.Method == http.MethodPost && r.URL.Path == "/token":
+		s.token(w, r)
+	default:
+		restError(w, http.StatusNotFound, "NotFoundError")
+	}
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
