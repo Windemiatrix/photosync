@@ -1,6 +1,7 @@
 package i18n
 
 import (
+	"fmt"
 	"math"
 	"regexp"
 	"slices"
@@ -365,6 +366,45 @@ func indexes(t *testing.T, lang, key, text string) []string {
 	return slices.Compact(idx)
 }
 
+func TestAuthPairs(t *testing.T) {
+	t.Parallel()
+	wantKeys := []string{
+		"err.auth.already", "err.auth.code_expired", "err.auth.denied", "err.auth.home_unknown",
+		"err.auth.no_client", "err.auth.not_revoked", "err.auth.token_file_permissions",
+		"err.cli.remote_missing", "err.cli.remote_name_invalid",
+	}
+	for lang, msgs := range map[string]map[string]string{"ru": ru, "en": en} {
+		for _, key := range wantKeys {
+			if strings.TrimSpace(msgs[key]) == "" || strings.TrimSpace(msgs[key+".fix"]) == "" {
+				t.Errorf("%s lacks the pair %q and %q", lang, key, key+".fix")
+				continue
+			}
+			inKey := indexes(t, lang, key, msgs[key])
+			inFix := indexes(t, lang, key+".fix", msgs[key+".fix"])
+			if !slices.Equal(inKey, inFix) {
+				t.Errorf("%s %q takes %v, its .fix takes %v", lang, key, inKey, inFix)
+			}
+			args := make([]any, len(inKey))
+			for i := range args {
+				args[i] = "x"
+			}
+			for _, text := range []string{msgs[key], msgs[key+".fix"]} {
+				if got := fmt.Sprintf(text, args...); strings.Contains(got, "%!") {
+					t.Errorf("%s %q formats as %q", lang, key, got)
+				}
+			}
+		}
+		for _, key := range []string{"ui.auth.logout_not_revoked", "ui.auth.allow"} {
+			if strings.TrimSpace(msgs[key]) == "" {
+				t.Errorf("%s has no text of %q", lang, key)
+			}
+		}
+		if got := msgs["err.auth.token_file_permissions.fix"]; !strings.Contains(got, "id.yandex.ru") {
+			t.Errorf("%s token_file_permissions.fix does not tell to revoke the old access by hand: %q", lang, got)
+		}
+	}
+}
+
 func TestVerbs(t *testing.T) {
 	t.Parallel()
 	for key, text := range ru {
@@ -373,7 +413,7 @@ func TestVerbs(t *testing.T) {
 		if !slices.Equal(inRU, inEN) {
 			t.Errorf("key %q takes %v in ru and %v in en", key, inRU, inEN)
 		}
-		if strings.HasPrefix(key, "err.config.") || strings.HasPrefix(key, "err.config_file.") || strings.HasPrefix(key, "err.cli.") || strings.HasPrefix(key, "err.unexpected") {
+		if strings.HasPrefix(key, "err.config.") || strings.HasPrefix(key, "err.config_file.") || strings.HasPrefix(key, "err.cli.") || strings.HasPrefix(key, "err.auth.") || strings.HasPrefix(key, "err.unexpected") {
 			for lang, msg := range map[string]string{"ru": text, "en": en[enKey(key)]} {
 				if strings.Contains(msg, "`") {
 					t.Errorf("%s %q: %q has a backquote", lang, key, msg)

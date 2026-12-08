@@ -1,6 +1,6 @@
 package i18n
 
-var ru = map[string]string{
+var ru = map[string]string{ //nolint:gosec // G101: texts of messages about tokens, not credentials
 	"err.config.album_template_removed":     "ключ снят",
 	"err.config.album_template_removed.fix": "задайте вид альбома в sync.templates.photos, а вид папки в облаке — в sync.templates.cloud",
 
@@ -224,8 +224,14 @@ var ru = map[string]string{
 	"err.cli.unknown_command_typo":     "в этой версии нет команды «%[1]s»",
 	"err.cli.unknown_command_typo.fix": "вероятно, вы имели в виду photosync %[2]s",
 
-	"err.cli.extra_args":     "лишний аргумент «%[2]s»: команда %[1]s не принимает аргументов",
+	"err.cli.extra_args":     "лишний аргумент «%[2]s»: команда %[1]s его не ждёт",
 	"err.cli.extra_args.fix": "уберите его; справка: photosync help %[1]s",
+
+	"err.cli.remote_missing":     "команде %[1]s нужно имя облака",
+	"err.cli.remote_missing.fix": "напишите его после команды, например photosync %[1]s yandex; имя должно совпадать с name облака в файле конфигурации",
+
+	"err.cli.remote_name_invalid":     "имя облака не подходит: оно входит в имя файла токенов",
+	"err.cli.remote_name_invalid.fix": "напишите имя из строчных латинских букв, цифр, «-» и «_», первой — буква или цифра, не длиннее 64 символов, например yandex",
 
 	"err.cli.flag":     "флаг не распознан или его значение не подходит",
 	"err.cli.flag.fix": "сверьте флаги со справкой: %[1]s --help",
@@ -252,6 +258,39 @@ var ru = map[string]string{
 	"help.config.validate.long":  "Проверяет файл конфигурации: YAML, имена ключей и их значения.\nЧасть ошибок видна только после того, как исправлены остальные.\nФайл берётся из --config, иначе из PHOTOSYNC_CONFIG, иначе это\n~/.config/photosync/config.yaml.\nКод возврата 0 — ошибок нет; 1 — есть ошибки, файл не найден или не читается.\nКлючи и их значения описаны в docs/config.md.",
 	"help.config.validate.usage": "photosync config validate [флаги]",
 
+	"help.remote.short": "войти в облако или выйти из него",
+	"help.remote.long":  "Команды входа в облако. Вход даёт photosync доступ к Яндекс Диску;\nвыход удаляет файл токенов и отзывает этот доступ.",
+	"help.remote.usage": "photosync remote <команда> [флаги]",
+
+	"help.remote.auth.short": "войти в Яндекс Диск по коду",
+	"help.remote.auth.long":  "Входит в Яндекс Диск без пароля: печатает адрес и код, вы открываете\nадрес в браузере, вводите код и разрешаете доступ. Токен сохраняется\nв ~/.config/photosync/tokens/<имя>.json, читать его можете только вы.\nДанные в «Фото» и в облаке команда не меняет.\n<имя> — имя облака, как в remotes[].name файла конфигурации.\nКод возврата 0 — вход выполнен; 1 — вход не выполнен.\nВыйти: photosync remote logout <имя>.",
+	"help.remote.auth.usage": "photosync remote auth <имя> [флаги]",
+
+	"help.remote.logout.short": "выйти: удалить файл токенов и отозвать доступ",
+	"help.remote.logout.long":  "Удаляет файл токенов облака и отзывает доступ photosync у Яндекса.\nФайл удаляется, даже если отозвать доступ не удалось; тогда команда\nподсказывает, как отозвать его вручную. Данные в «Фото» и в облаке\nкоманда не меняет.\nКод возврата 0 — выход выполнен или входа не было; 1 — доступ\nне отозван или файл не удалён.",
+	"help.remote.logout.usage": "photosync remote logout <имя> [флаги]",
+
+	"err.auth.home_unknown":     "не удалось узнать домашнюю папку, а файл токенов лежит в ней",
+	"err.auth.home_unknown.fix": "запустите команду в обычном окне Терминала; в скрипте или задаче по расписанию задайте HOME — полный путь к домашней папке",
+
+	"err.auth.no_client":     "в этой сборке photosync нет реквизитов входа в Яндекс: так бывает у сборки через go install или из исходников",
+	"err.auth.no_client.fix": "установите релизную сборку: github.com/Windemiatrix/photosync/releases",
+
+	"err.auth.already":     "вход в «%[1]s» уже выполнен, токен ещё действует",
+	"err.auth.already.fix": "чтобы войти заново, выполните photosync remote logout %[1]s, затем photosync remote auth %[1]s",
+
+	"err.auth.code_expired":     "код входа в «%[1]s» истёк, а вход на сайте Яндекса не подтверждён",
+	"err.auth.code_expired.fix": "выполните photosync remote auth %[1]s ещё раз и введите новый код до указанного времени",
+
+	"err.auth.denied":     "вход в «%[1]s» отклонён на сайте Яндекса",
+	"err.auth.denied.fix": "выполните photosync remote auth %[1]s ещё раз и разрешите доступ; проверьте, что в браузере открыт нужный аккаунт Яндекса",
+
+	"err.auth.token_file_permissions":     "файл токенов «%[1]s» или его папка не защищены: их могут прочитать или подменить другие пользователи этого Mac, поэтому photosync файл не читает",
+	"err.auth.token_file_permissions.fix": "выполните photosync remote logout %[1]s, затем photosync remote auth %[1]s; если на любом из этих шагов ошибка повторится, отложите папку токенов командой mv ~/.config/photosync/tokens ~/.config/photosync/tokens.old, отзовите старый доступ вручную (id.yandex.ru → Безопасность → Приложения и сайты, приложение photosync) и только затем снова выполните photosync remote auth %[1]s",
+
+	"err.auth.not_revoked":     "файл токенов «%[1]s» удалён, но отозвать доступ у Яндекса не удалось",
+	"err.auth.not_revoked.fix": "отзовите доступ вручную в аккаунте Яндекса облака «%[1]s»: id.yandex.ru → Безопасность → Приложения и сайты, приложение photosync",
+
 	"err.config_file.home_unknown":     "не удалось узнать домашнюю папку, а файл конфигурации по умолчанию лежит в ней",
 	"err.config_file.home_unknown.fix": "укажите полный путь к файлу флагом --config или в PHOTOSYNC_CONFIG",
 
@@ -271,6 +310,16 @@ var ru = map[string]string{
 	"ui.config.remote_name":     "(облако «%[1]s»)",
 	"ui.config.more":            "Не показано ошибок: %[1]s",
 	"ui.config.more_cap":        "Не показано ошибок: %[1]s или больше",
+
+	"ui.auth.title":              "Вход в Яндекс Диск («%[1]s»)",
+	"ui.auth.open":               "1. Откройте в браузере: %[1]s",
+	"ui.auth.code":               "2. Введите код: %[1]s",
+	"ui.auth.allow":              "3. Войдите в аккаунт Яндекса, на чьём Диске будут снимки, и разрешите доступ.",
+	"ui.auth.wait":               "Ждём подтверждения до %[1]s (%[2]s). Ctrl+C — отменить, ничего не сохранится.",
+	"ui.auth.done":               "Вход в «%[1]s» выполнен, токен действует до %[2]s. Данные в «Фото» и в облаке не изменены",
+	"ui.auth.logout_done":        "Выход из «%[1]s» выполнен: доступ у Яндекса отозван, файл токенов удалён. Данные в «Фото» и в облаке не изменены",
+	"ui.auth.logout_not_revoked": "Файл токенов «%[1]s» удалён, но доступ у Яндекса не отозван. Данные в «Фото» и в облаке не изменены",
+	"ui.auth.no_file":            "Входа в «%[1]s» нет: файла токенов нет, выходить не из чего",
 
 	"ui.msg.warning": "Предупреждение:",
 }
