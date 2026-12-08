@@ -104,13 +104,18 @@ func (a *Auth) Login(ctx context.Context, remote string, show func(url, code str
 			return errBadAnswer
 		}
 		if err == nil {
-			return writeTokens(path, tokens{
+			// Token would give the pair of the old sign-in from its cache.
+			a.mu.Lock()
+			delete(a.cache, remote)
+			err = writeTokens(path, tokens{
 				Origin:   a.endpoints.API,
 				Access:   t.Access,
 				Refresh:  t.Refresh,
 				Expires:  a.clock.Now().Add(clamp(t.ExpiresIn, minTokenTerm, maxTokenTerm)),
 				DeviceID: deviceID,
 			})
+			a.mu.Unlock()
+			return err
 		}
 		switch oauthCode(err) {
 		case "authorization_pending":
