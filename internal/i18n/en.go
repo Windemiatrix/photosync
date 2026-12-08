@@ -1,6 +1,6 @@
 package i18n
 
-var en = map[string]string{
+var en = map[string]string{ //nolint:gosec // G101: texts of messages about tokens, not credentials
 	"err.config.album_template_removed":     "the key is gone",
 	"err.config.album_template_removed.fix": "set the album in sync.templates.photos and the cloud folder in sync.templates.cloud",
 
@@ -222,8 +222,14 @@ var en = map[string]string{
 	"err.cli.unknown_command_typo":     "this version has no command “%[1]s”",
 	"err.cli.unknown_command_typo.fix": "you probably meant photosync %[2]s",
 
-	"err.cli.extra_args":     "extra argument “%[2]s”: the %[1]s command takes no arguments",
+	"err.cli.extra_args":     "extra argument “%[2]s”: the %[1]s command does not take it",
 	"err.cli.extra_args.fix": "remove it; see photosync help %[1]s",
+
+	"err.cli.remote_missing":     "the %[1]s command needs the name of a cloud",
+	"err.cli.remote_missing.fix": "write it after the command, such as photosync %[1]s yandex; the name must match the name of the cloud in the configuration file",
+
+	"err.cli.remote_name_invalid":     "the cloud name does not fit: it is part of the token file name",
+	"err.cli.remote_name_invalid.fix": "write a name of lowercase Latin letters, digits, “-” and “_”, a letter or a digit first, up to 64 characters, such as yandex",
 
 	"err.cli.flag":     "a flag is unknown or its value does not fit",
 	"err.cli.flag.fix": "check the flags against the help: %[1]s --help",
@@ -250,6 +256,39 @@ var en = map[string]string{
 	"help.config.validate.long":  "Checks the configuration file: the YAML, the key names and their values.\nSome errors show only once the others are fixed.\nThe file comes from --config, else from PHOTOSYNC_CONFIG, else it is\n~/.config/photosync/config.yaml.\nExit code 0: no errors; 1: errors, or the file is missing or unreadable.\ndocs/config.md describes the keys and their values.",
 	"help.config.validate.usage": "photosync config validate [flags]",
 
+	"help.remote.short": "sign in to a cloud or sign out",
+	"help.remote.long":  "Commands to sign in to a cloud. Signing in gives photosync access to\nYandex Disk; signing out deletes the token file and revokes that access.",
+	"help.remote.usage": "photosync remote <command> [flags]",
+
+	"help.remote.auth.short": "sign in to Yandex Disk with a code",
+	"help.remote.auth.long":  "Signs in to Yandex Disk without a password: it prints an address and a\ncode; you open the address in a browser, enter the code and allow\naccess. The token is saved to ~/.config/photosync/tokens/<name>.json,\nreadable by you only. The command changes nothing in Photos or in the\ncloud. <name> is the name of the cloud, as in remotes[].name of the\nconfiguration file.\nExit code 0: signed in; 1: not signed in.\nTo sign out: photosync remote logout <name>.",
+	"help.remote.auth.usage": "photosync remote auth <name> [flags]",
+
+	"help.remote.logout.short": "sign out: delete the token file and revoke access",
+	"help.remote.logout.long":  "Deletes the token file of a cloud and revokes the access of photosync\nat Yandex. The file is deleted even if the access cannot be revoked;\nthe command then tells how to revoke it by hand. The command changes\nnothing in Photos or in the cloud.\nExit code 0: signed out, or there was no sign-in; 1: the access is\nnot revoked or the file is not deleted.",
+	"help.remote.logout.usage": "photosync remote logout <name> [flags]",
+
+	"err.auth.home_unknown":     "the home folder is unknown, and the token file is in it",
+	"err.auth.home_unknown.fix": "run the command in a normal Terminal window; in a script or a scheduled job, set HOME to the full path of the home folder",
+
+	"err.auth.no_client":     "this build of photosync has no credentials to sign in to Yandex, as with a build by go install or from the source",
+	"err.auth.no_client.fix": "install a release build: github.com/Windemiatrix/photosync/releases",
+
+	"err.auth.already":     "you are already signed in to “%[1]s”, and the token is still good",
+	"err.auth.already.fix": "to sign in again, run photosync remote logout %[1]s, then photosync remote auth %[1]s",
+
+	"err.auth.code_expired":     "the sign-in code for “%[1]s” expired before the sign-in was confirmed at Yandex",
+	"err.auth.code_expired.fix": "run photosync remote auth %[1]s again and enter the new code before the time shown",
+
+	"err.auth.denied":     "the sign-in to “%[1]s” was denied at Yandex",
+	"err.auth.denied.fix": "run photosync remote auth %[1]s again and allow access; check that the browser is signed in to the right Yandex account",
+
+	"err.auth.token_file_permissions":     "the token file of “%[1]s” or its folder is not protected: other users of this Mac could read or replace them, so photosync does not read the file",
+	"err.auth.token_file_permissions.fix": "run photosync remote logout %[1]s, then photosync remote auth %[1]s; if the error comes back at either step, move the token folder aside with mv ~/.config/photosync/tokens ~/.config/photosync/tokens.old, revoke the old access by hand (id.yandex.ru → Security → Apps and sites, the photosync app), and only then run photosync remote auth %[1]s again",
+
+	"err.auth.not_revoked":     "the token file of “%[1]s” is deleted, but the access at Yandex could not be revoked",
+	"err.auth.not_revoked.fix": "revoke the access by hand in the Yandex account of “%[1]s”: id.yandex.ru → Security → Apps and sites, the photosync app",
+
 	"err.config_file.home_unknown":     "the home folder is unknown, and the default configuration file is in it",
 	"err.config_file.home_unknown.fix": "give the full path of the file with --config or in PHOTOSYNC_CONFIG",
 
@@ -269,6 +308,16 @@ var en = map[string]string{
 	"ui.config.remote_name":     "(cloud “%[1]s”)",
 	"ui.config.more":            "Errors not shown: %[1]s",
 	"ui.config.more_cap":        "Errors not shown: %[1]s or more",
+
+	"ui.auth.title":              "Sign in to Yandex Disk (“%[1]s”)",
+	"ui.auth.open":               "1. Open in a browser: %[1]s",
+	"ui.auth.code":               "2. Enter the code: %[1]s",
+	"ui.auth.allow":              "3. Sign in to the Yandex account whose Disk will keep the photos, and allow access.",
+	"ui.auth.wait":               "Waiting for confirmation until %[1]s (%[2]s). Ctrl+C cancels; nothing is saved.",
+	"ui.auth.done":               "Signed in to “%[1]s”; the token is good until %[2]s. Nothing in Photos or in the cloud has changed",
+	"ui.auth.logout_done":        "Signed out of “%[1]s”: the access at Yandex is revoked, the token file is deleted. Nothing in Photos or in the cloud has changed",
+	"ui.auth.logout_not_revoked": "The token file of “%[1]s” is deleted, but the access at Yandex is not revoked. Nothing in Photos or in the cloud has changed",
+	"ui.auth.no_file":            "You are not signed in to “%[1]s”: there is no token file, nothing to sign out of",
 
 	"ui.msg.warning": "Warning:",
 }

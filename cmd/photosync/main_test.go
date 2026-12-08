@@ -899,7 +899,7 @@ func TestUsageErrorText(t *testing.T) {
 		{
 			name: "extra argument of config validate",
 			args: []string{"config", "validate", "extra"},
-			want: "Ошибка: лишний аргумент «extra»: команда config validate не принимает аргументов.\n" +
+			want: "Ошибка: лишний аргумент «extra»: команда config validate его не ждёт.\n" +
 				"  Что делать: уберите его; справка: photosync help config validate.\n",
 		},
 	}
