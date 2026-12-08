@@ -25,8 +25,10 @@ type Server struct {
 	log       []Request
 	intercept Interceptor
 	answers   []string
-	codes     map[string][]string
+	codes     map[string]pending
 	issued    []string
+	access    map[string]grant
+	refresh   map[string]grant
 }
 
 // Request is a request as it reached either listener; Header is as it was
@@ -45,7 +47,13 @@ type Interceptor func(w http.ResponseWriter, r *http.Request, next http.Handler)
 
 // New starts a Server whose listeners close when t ends.
 func New(t testing.TB) *Server {
-	s := &Server{ClientID: canary.Marker(), ClientSecret: canary.Marker(), codes: map[string][]string{}}
+	s := &Server{
+		ClientID:     canary.Marker(),
+		ClientSecret: canary.Marker(),
+		codes:        map[string]pending{},
+		access:       map[string]grant{},
+		refresh:      map[string]grant{},
+	}
 	h := http.HandlerFunc(s.serve)
 	s.API = httptest.NewServer(h)
 	t.Cleanup(s.API.Close)
@@ -110,6 +118,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.deviceCode(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == "/token":
 		s.token(w, r)
+	case r.Method == http.MethodPost && r.URL.Path == "/revoke_token":
+		s.revoke(w, r)
 	default:
 		restError(w, http.StatusNotFound, "NotFoundError")
 	}
