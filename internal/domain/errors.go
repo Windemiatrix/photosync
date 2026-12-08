@@ -32,4 +32,9 @@ var (
 	// directory of the user; nothing was read from it. It is wrapped with the
 	// path of the file or the directory at fault.
 	ErrUnsafePermissions = errors.New("domain: the file is open to other users")
+	// ErrAuthRequired is returned when a remote has no token that its adapter
+	// may use: none was saved, it was issued for another address of the API, it
+	// is damaged, or it expired with no way to refresh it. Signing in again
+	// fixes it.
+	ErrAuthRequired = errors.New("domain: sign in to the remote first")
 )
