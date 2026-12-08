@@ -191,6 +191,10 @@ jobs:
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          # The OAuth client of the app is linked into the release (.goreleaser.yaml);
+          # no other step of the release job gets it.
+          YANDEX_CLIENT_ID: ${{ secrets.YANDEX_CLIENT_ID }}
+          YANDEX_CLIENT_SECRET: ${{ secrets.YANDEX_CLIENT_SECRET }}
         with:
           # Bump together with GORELEASER_VERSION in the Makefile, which runs it
           # locally (make release-snapshot).
