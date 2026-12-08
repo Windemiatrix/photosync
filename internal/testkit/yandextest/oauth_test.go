@@ -1,13 +1,16 @@
 package yandextest_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Windemiatrix/photosync/internal/testkit/canary"
 	"github.com/Windemiatrix/photosync/internal/testkit/yandextest"
@@ -43,7 +46,17 @@ func decode[T any](t *testing.T, r reply) T {
 
 func deviceCode(t *testing.T, s *yandextest.Server) string {
 	t.Helper()
-	r := do(t, s.API, http.MethodPost, "/device/code", formHeader, url.Values{"client_id": {s.ClientID}}.Encode())
+	return deviceCodeFor(t, s, "")
+}
+
+// deviceCodeFor asks for a device code of the device deviceID; "" sends none.
+func deviceCodeFor(t *testing.T, s *yandextest.Server, deviceID string) string {
+	t.Helper()
+	form := url.Values{"client_id": {s.ClientID}}
+	if deviceID != "" {
+		form.Set("device_id", deviceID)
+	}
+	r := do(t, s.API, http.MethodPost, "/device/code", formHeader, form.Encode())
 	if r.code != http.StatusOK {
 		t.Fatalf("device/code: status %d, want %d", r.code, http.StatusOK)
 	}
@@ -330,4 +343,296 @@ func TestIssued(t *testing.T) {
 	if slices.Contains(s.Issued(), "edited") {
 		t.Error("an edit of the result of Issued() reached the server")
 	}
+}
+
+func refreshForm(s *yandextest.Server, refresh string) url.Values {
+	return url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refresh}, "client_id": {s.ClientID}, "client_secret": {s.ClientSecret}}
+}
+
+func refreshToken(t *testing.T, s *yandextest.Server, refresh string) reply {
+	t.Helper()
+	return do(t, s.API, http.MethodPost, "/token", formHeader, refreshForm(s, refresh).Encode())
+}
+
+func revoke(t *testing.T, s *yandextest.Server, access, deviceID string) reply {
+	t.Helper()
+	form := url.Values{"access_token": {access}, "client_id": {s.ClientID}, "client_secret": {s.ClientSecret}}
+	if deviceID != "" {
+		form.Set("device_id", deviceID)
+	}
+	return do(t, s.API, http.MethodPost, "/revoke_token", formHeader, form.Encode())
+}
+
+func wantRevoked(t *testing.T, r reply) {
+	t.Helper()
+	if r.code != http.StatusOK {
+		t.Fatalf("revoke_token: status %d, want %d, body %q", r.code, http.StatusOK, r.body)
+	}
+	if ct := r.header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Errorf("Content-Type %q, want application/json", ct)
+	}
+	if got := decode[map[string]string](t, r); len(got) != 1 || got["status"] != "ok" {
+		t.Errorf("body %q, want {\"status\": \"ok\"}", r.body)
+	}
+}
+
+func newPair(t *testing.T, s *yandextest.Server) tokenReply {
+	t.Helper()
+	return wantTokens(t, pollToken(t, s, deviceCode(t, s)))
+}
+
+func TestRefresh(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	first := newPair(t, s)
+	r := refreshToken(t, s, first.RefreshToken)
+	if ct := r.header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Errorf("Content-Type %q, want application/json", ct)
+	}
+	next := wantTokens(t, r)
+	if next.TokenType != "bearer" || next.ExpiresIn != year {
+		t.Errorf("token_type %q, expires_in %d, want %q, %d", next.TokenType, next.ExpiresIn, "bearer", year)
+	}
+	all := []string{first.AccessToken, first.RefreshToken, next.AccessToken, next.RefreshToken}
+	for i, x := range all {
+		if slices.Index(all, x) != i {
+			t.Fatal("the two pairs are not four different markers")
+		}
+	}
+}
+
+func TestRefreshRotates(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	first := newPair(t, s)
+	second := wantTokens(t, refreshToken(t, s, first.RefreshToken))
+	wantError(t, refreshToken(t, s, first.RefreshToken), "invalid_grant")
+	third := wantTokens(t, refreshToken(t, s, second.RefreshToken))
+	wantError(t, refreshToken(t, s, second.RefreshToken), "invalid_grant")
+	wantError(t, refreshToken(t, s, first.RefreshToken), "invalid_grant")
+	wantTokens(t, refreshToken(t, s, third.RefreshToken))
+}
+
+func TestRefreshUnknown(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	pair := newPair(t, s)
+	for _, token := range []string{canary.Marker(), "", pair.AccessToken} {
+		wantError(t, refreshToken(t, s, token), "invalid_grant")
+	}
+	wantTokens(t, refreshToken(t, s, pair.RefreshToken))
+}
+
+func TestRefreshWrongClient(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	pair := newPair(t, s)
+	bad := canary.Marker()
+	form := refreshForm(s, pair.RefreshToken)
+	form.Set("client_secret", bad)
+	r := do(t, s.API, http.MethodPost, "/token", formHeader, form.Encode())
+	wantError(t, r, "invalid_client")
+	for _, m := range []string{bad, s.ClientSecret, pair.RefreshToken} {
+		if leaks := canary.Leaks(m, map[string][]byte{"body": r.body}); leaks != nil {
+			t.Errorf("the reply holds a secret of the request in %v", leaks)
+		}
+	}
+	wantTokens(t, refreshToken(t, s, pair.RefreshToken))
+}
+
+func TestRefreshIssued(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	first := newPair(t, s)
+	next := wantTokens(t, refreshToken(t, s, first.RefreshToken))
+	wantError(t, refreshToken(t, s, first.RefreshToken), "invalid_grant")
+	got := s.Issued()
+	if len(got) != 4 {
+		t.Fatalf("Issued() has %d tokens, want 4", len(got))
+	}
+	for _, x := range []string{first.AccessToken, first.RefreshToken, next.AccessToken, next.RefreshToken} {
+		if !slices.Contains(got, x) {
+			t.Error("Issued() lacks a token that OAuth gave")
+		}
+	}
+}
+
+func TestRefreshConcurrent(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	pair := newPair(t, s)
+	const n = 50
+	gate := make(chan struct{})
+	// Requests are held at the server until all have come, so that they reach
+	// the token endpoint together and not one HTTP round trip apart.
+	var arrived atomic.Int32
+	all := make(chan struct{})
+	s.Intercept(func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+		if arrived.Add(1) == n {
+			close(all)
+		}
+		select {
+		case <-all:
+		case <-r.Context().Done():
+		}
+		next.ServeHTTP(w, r)
+	})
+	var wins atomic.Int32
+	var wg sync.WaitGroup
+	for range n {
+		wg.Go(func() {
+			<-gate
+			r, err := send(t.Context(), s.API, http.MethodPost, "/token", formHeader, refreshForm(s, pair.RefreshToken).Encode())
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			var e struct {
+				Error string `json:"error"`
+			}
+			switch {
+			case r.code == http.StatusOK:
+				wins.Add(1)
+			case json.Unmarshal(r.body, &e) != nil || e.Error != "invalid_grant" || r.code != http.StatusBadRequest:
+				t.Errorf("status %d, body %q, want tokens or invalid_grant", r.code, r.body)
+			}
+		})
+	}
+	close(gate)
+	wg.Wait()
+	if got := wins.Load(); got != 1 {
+		t.Errorf("%d of %d refreshes of one token succeeded, want 1", got, n)
+	}
+	if got := len(s.Issued()); got != 4 {
+		t.Errorf("Issued() has %d tokens, want 4", got)
+	}
+}
+
+// probeWriter reads the Server from inside Write, as an interceptor that wraps
+// the writer may; a Server that writes under its lock holds it forever.
+type probeWriter struct {
+	http.ResponseWriter
+	t *testing.T
+	s *yandextest.Server
+}
+
+func (p probeWriter) Write(b []byte) (int, error) {
+	ctx, cancel := context.WithTimeout(p.t.Context(), 2*time.Second)
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		_ = p.s.Issued()
+		_ = p.s.Requests()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		p.t.Error("the Server is locked while it writes an answer")
+	}
+	return p.ResponseWriter.Write(b)
+}
+
+func TestRefreshReplyAfterUnlock(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	first := newPair(t, s)
+	s.Intercept(func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+		next.ServeHTTP(probeWriter{w, t, s}, r)
+	})
+	second := wantTokens(t, refreshToken(t, s, first.RefreshToken))
+	wantTokens(t, pollToken(t, s, deviceCode(t, s)))
+	wantError(t, refreshToken(t, s, first.RefreshToken), "invalid_grant")
+	wantRevoked(t, revoke(t, s, second.AccessToken, ""))
+}
+
+func TestRevoke(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	pair := newPair(t, s)
+	other := newPair(t, s)
+	wantRevoked(t, revoke(t, s, pair.AccessToken, ""))
+	wantError(t, refreshToken(t, s, pair.RefreshToken), "invalid_grant")
+	wantError(t, revoke(t, s, pair.AccessToken, ""), "invalid_grant")
+	wantTokens(t, refreshToken(t, s, other.RefreshToken))
+}
+
+func TestRevokeAfterRotation(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	first := newPair(t, s)
+	next := wantTokens(t, refreshToken(t, s, first.RefreshToken))
+	wantRevoked(t, revoke(t, s, first.AccessToken, ""))
+	wantTokens(t, refreshToken(t, s, next.RefreshToken))
+}
+
+func TestRevokeUnknown(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	pair := newPair(t, s)
+	m := canary.Marker()
+	for _, token := range []string{m, "", pair.RefreshToken} {
+		r := revoke(t, s, token, "")
+		wantError(t, r, "invalid_grant")
+		if leaks := canary.Leaks(m, map[string][]byte{"body": r.body}); leaks != nil {
+			t.Errorf("the reply holds the token of the request in %v", leaks)
+		}
+	}
+	wantTokens(t, refreshToken(t, s, pair.RefreshToken))
+}
+
+func TestRevokeWrongClient(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	pair := newPair(t, s)
+	bad := canary.Marker()
+	form := url.Values{"access_token": {pair.AccessToken}, "client_id": {s.ClientID}, "client_secret": {bad}}
+	r := do(t, s.API, http.MethodPost, "/revoke_token", formHeader, form.Encode())
+	wantError(t, r, "invalid_client")
+	for _, m := range []string{bad, pair.AccessToken} {
+		if leaks := canary.Leaks(m, map[string][]byte{"body": r.body}); leaks != nil {
+			t.Errorf("the reply holds a secret of the request in %v", leaks)
+		}
+	}
+	wantTokens(t, refreshToken(t, s, pair.RefreshToken))
+	wantRevoked(t, revoke(t, s, pair.AccessToken, ""))
+}
+
+func TestRevokeDeviceID(t *testing.T) {
+	t.Parallel()
+	const id = "0123456789abcdef"
+	cases := []struct {
+		name, issuedWith, sent string
+		accepted               bool
+	}{
+		{name: "same", issuedWith: id, sent: id, accepted: true},
+		{name: "missing", issuedWith: id},
+		{name: "other", issuedWith: id, sent: "fedcba9876543210"},
+		{name: "none issued, none sent", accepted: true},
+		{name: "none issued, one sent", sent: id, accepted: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s := start(t)
+			pair := wantTokens(t, pollToken(t, s, deviceCodeFor(t, s, c.issuedWith)))
+			if c.accepted {
+				wantRevoked(t, revoke(t, s, pair.AccessToken, c.sent))
+				return
+			}
+			wantError(t, revoke(t, s, pair.AccessToken, c.sent), "invalid_grant")
+			wantTokens(t, refreshToken(t, s, pair.RefreshToken))
+			wantRevoked(t, revoke(t, s, pair.AccessToken, c.issuedWith))
+		})
+	}
+}
+
+func TestRevokeDeviceIDInherited(t *testing.T) {
+	t.Parallel()
+	const id = "0123456789abcdef"
+	s := start(t)
+	first := wantTokens(t, pollToken(t, s, deviceCodeFor(t, s, id)))
+	next := wantTokens(t, refreshToken(t, s, first.RefreshToken))
+	wantError(t, revoke(t, s, next.AccessToken, ""), "invalid_grant")
+	wantRevoked(t, revoke(t, s, next.AccessToken, id))
 }
