@@ -139,5 +139,9 @@ next-version: ## The version that the next merge to main releases (svu, .svu.yml
 	@go run github.com/caarlos0/svu/v3@$(SVU_VERSION) $(BUMP)
 
 .PHONY: release-snapshot
+# GoReleaser reads the OAuth client of a development build from its
+# environment; no other target gets these values of .env.
+release-snapshot: export YANDEX_CLIENT_ID := $(YANDEX_CLIENT_ID)
+release-snapshot: export YANDEX_CLIENT_SECRET := $(YANDEX_CLIENT_SECRET)
 release-snapshot: ## Build the release archive into dist/ without publishing
 	$(GORELEASER) release --snapshot --skip=publish --clean

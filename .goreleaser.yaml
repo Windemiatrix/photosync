@@ -29,6 +29,8 @@ builds:
     # after "go install", where the Go toolchain records the module version.
     ldflags:
       - -s -w -X main.version={{ .Tag }} -X main.commit={{ .Commit }}
+      - -X main.yandexClientID={{ envOrDefault "YANDEX_CLIENT_ID" "" }}
+      - -X main.yandexClientSecret={{ envOrDefault "YANDEX_CLIENT_SECRET" "" }}
     mod_timestamp: "{{ .CommitTimestamp }}"
 
 # The ad-hoc signature must be made after lipo (lipo invalidates it) and before
