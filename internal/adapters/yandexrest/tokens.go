@@ -1,6 +1,7 @@
 package yandexrest
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,14 +43,88 @@ func tokenPath(dir, remote string) (string, error) {
 	return filepath.Join(dir, remote+".json"), nil
 }
 
-func readTokens(path string) (tokens, error) {
+// rename is a variable so that a test can fail the step between writing the
+// new file and putting it in place.
+var rename = os.Rename
+
+func writeTokens(path string, t tokens) error {
+	data, err := json.Marshal(t) //nolint:gosec // G117: this file is where the tokens are kept, private to the user
+	if err != nil {
+		return fmt.Errorf("yandexrest: %w", err)
+	}
 	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("yandexrest: %w", err)
+	}
+	if err := checkDir(dir); err != nil {
+		return err
+	}
+	// A reader sees the old file or the new one, never a part of it: the new
+	// one is written aside and renamed over the old. A random name with O_EXCL
+	// never opens a file put there beforehand, and the mode is private from the
+	// start.
+	tmp := filepath.Join(dir, "."+filepath.Base(path)+"."+rand.Text())
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // G304: a random name in the checked directory
+	if err != nil {
+		return fmt.Errorf("yandexrest: %w", err)
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = rename(tmp, path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("yandexrest: %w", err)
+	}
+	return syncDir(dir)
+}
+
+// The rename changes the directory; until the directory reaches the disk, a
+// power cut can bring the old file back. Its error comes after the rename: the
+// new file may already be in place.
+func syncDir(dir string) error {
+	d, err := os.Open(dir) //nolint:gosec // G304: the directory that writeTokens checked
+	if err != nil {
+		return fmt.Errorf("yandexrest: %w", err)
+	}
+	defer func() { _ = d.Close() }()
+	if err := d.Sync(); err != nil {
+		return fmt.Errorf("yandexrest: %w", err)
+	}
+	return nil
+}
+
+// Unlink removes a link itself, not its target, and reads nothing: a file
+// open to others goes as safely as a private one. The directory is not
+// checked here, and an unlink through a linked directory acts on its target:
+// the caller checks it first.
+func removeTokens(path string) error {
+	if err := os.Remove(path); err != nil {
+		return fmt.Errorf("yandexrest: %w", err)
+	}
+	return nil
+}
+
+func checkDir(dir string) error {
 	fi, err := os.Lstat(dir)
 	if err != nil {
-		return tokens{}, fmt.Errorf("yandexrest: %w", err)
+		return fmt.Errorf("yandexrest: %w", err)
 	}
 	if !private(fi, os.Getuid(), true) {
-		return tokens{}, unsafePath(dir)
+		return unsafePath(dir)
+	}
+	return nil
+}
+
+func readTokens(path string) (tokens, error) {
+	if err := checkDir(filepath.Dir(path)); err != nil {
+		return tokens{}, err
 	}
 	// O_NOFOLLOW refuses a link and O_NONBLOCK keeps a FIFO from blocking the
 	// open; the checks below see the file that is open, which nobody can swap.
@@ -61,7 +136,7 @@ func readTokens(path string) (tokens, error) {
 		return tokens{}, fmt.Errorf("yandexrest: %w", err)
 	}
 	defer func() { _ = f.Close() }()
-	fi, err = f.Stat()
+	fi, err := f.Stat()
 	if err != nil {
 		return tokens{}, fmt.Errorf("yandexrest: %w", err)
 	}
