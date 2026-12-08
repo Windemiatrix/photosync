@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -196,6 +197,35 @@ func answer(path string, status int, body string) yandextest.Interceptor {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_, _ = io.WriteString(w, body)
+	}
+}
+
+// The answer of the emulator is changed rather than replaced: a made-up device
+// code would end the first poll with invalid_grant, and Poll would not drive it.
+func rewrite(path string, fields map[string]any) yandextest.Interceptor {
+	return func(w http.ResponseWriter, req *http.Request, next http.Handler) {
+		if req.URL.Path != path {
+			next.ServeHTTP(w, req)
+			return
+		}
+		rec := httptest.NewRecorder()
+		next.ServeHTTP(rec, req)
+		data := rec.Body.Bytes()
+		if rec.Code == http.StatusOK {
+			body := map[string]any{}
+			_ = json.Unmarshal(data, &body)
+			for k, v := range fields {
+				if v == nil {
+					delete(body, k)
+				} else {
+					body[k] = v
+				}
+			}
+			data, _ = json.Marshal(body)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(rec.Code)
+		_, _ = w.Write(data)
 	}
 }
 
@@ -401,6 +431,202 @@ func TestLoginSlowDownStays(t *testing.T) {
 	}
 	if n := r.polls(); n != 3 {
 		t.Errorf("polls = %d, want 3", n)
+	}
+}
+
+func TestLoginSlowDownCeiling(t *testing.T) {
+	t.Parallel()
+	r := newLoginRun(t)
+	r.s.Intercept(rewrite("/device/code", map[string]any{"interval": 58}))
+	r.s.Poll("slow_down", "authorization_pending")
+	r.start()
+	r.sleeping()
+	r.clk.Advance(58 * time.Second)
+	r.sleeping()
+	r.clk.Advance(59 * time.Second)
+	r.sleeping()
+	if n := r.polls(); n != 1 {
+		t.Errorf("polls 59 s after slow_down = %d, want 1", n)
+	}
+	r.clk.Advance(time.Second)
+	r.sleeping()
+	if n := r.polls(); n != 2 {
+		t.Errorf("polls 60 s after slow_down = %d, want 2", n)
+	}
+}
+
+func TestLoginCodeTerm(t *testing.T) {
+	t.Parallel()
+	r := newLoginRun(t)
+	r.s.Poll(slices.Repeat([]string{"authorization_pending"}, 61)...)
+	r.start()
+	for range 60 {
+		r.sleeping()
+		r.clk.Advance(5 * time.Second)
+	}
+	if !r.settle() {
+		t.Fatal("Login polls past the term of the code")
+	}
+	if err := r.wait(); !errors.Is(err, yandexrest.ErrCodeExpired) {
+		t.Errorf("Login() error = %v, want ErrCodeExpired", err)
+	}
+	if n := r.polls(); n != 59 {
+		t.Errorf("polls = %d, want 59: none at the end of the term", n)
+	}
+	r.noFile()
+}
+
+func TestLoginCodeTermLongInterval(t *testing.T) {
+	t.Parallel()
+	r := newLoginRun(t)
+	r.s.Intercept(rewrite("/device/code", map[string]any{"interval": 58}))
+	r.s.Poll(slices.Repeat([]string{"authorization_pending"}, 6)...)
+	r.start()
+	for range 5 {
+		r.sleeping()
+		r.clk.Advance(58 * time.Second)
+	}
+	r.sleeping()
+	r.clk.Advance(10 * time.Second)
+	if !r.settle() {
+		t.Fatal("Login waits past the term of the code")
+	}
+	if err := r.wait(); !errors.Is(err, yandexrest.ErrCodeExpired) {
+		t.Errorf("Login() error = %v, want ErrCodeExpired", err)
+	}
+	if n := r.polls(); n != 5 {
+		t.Errorf("polls = %d, want 5", n)
+	}
+}
+
+func TestLoginIntervalFloor(t *testing.T) {
+	t.Parallel()
+	for _, interval := range []any{0, -5, nil} {
+		t.Run(fmt.Sprint(interval), func(t *testing.T) {
+			t.Parallel()
+			r := newLoginRun(t)
+			r.s.Intercept(rewrite("/device/code", map[string]any{"interval": interval}))
+			r.s.Poll("authorization_pending", "authorization_pending")
+			r.start()
+			r.sleeping()
+			r.clk.Advance(999 * time.Millisecond)
+			r.sleeping()
+			if n := r.polls(); n != 0 {
+				t.Errorf("polls before 1 s = %d, want 0", n)
+			}
+			r.clk.Advance(time.Millisecond)
+			r.sleeping()
+			if n := r.polls(); n != 1 {
+				t.Errorf("polls at 1 s = %d, want 1", n)
+			}
+		})
+	}
+}
+
+func TestLoginIntervalCeiling(t *testing.T) {
+	t.Parallel()
+	// 10^10 s in nanoseconds overflows int64 into a negative wait, 10^12 s
+	// into a positive one of about 123 years.
+	for _, interval := range []int64{10_000_000_000, 1_000_000_000_000} {
+		t.Run(fmt.Sprint(interval), func(t *testing.T) {
+			t.Parallel()
+			r := newLoginRun(t)
+			r.s.Intercept(rewrite("/device/code", map[string]any{"interval": interval}))
+			r.s.Poll(slices.Repeat([]string{"authorization_pending"}, 6)...)
+			r.start()
+			r.sleeping()
+			r.clk.Advance(59 * time.Second)
+			r.sleeping()
+			if n := r.polls(); n != 0 {
+				t.Errorf("polls before 60 s = %d, want 0", n)
+			}
+			r.clk.Advance(time.Second)
+			r.sleeping()
+			if n := r.polls(); n != 1 {
+				t.Fatalf("polls at 60 s = %d, want 1", n)
+			}
+			for range 4 {
+				r.clk.Advance(60 * time.Second)
+				r.settle()
+			}
+			if !r.settle() {
+				t.Fatal("Login polls past the term of the code")
+			}
+			if err := r.wait(); !errors.Is(err, yandexrest.ErrCodeExpired) {
+				t.Errorf("Login() error = %v, want ErrCodeExpired", err)
+			}
+			if n := r.polls(); n > 6 {
+				t.Errorf("polls in 300 s = %d, want at most 6", n)
+			}
+		})
+	}
+}
+
+func TestLoginCodeTermBounds(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		expiresIn any
+		term      time.Duration
+	}{
+		{-1, time.Second},
+		{0, time.Second},
+		{nil, time.Second},
+		{10_000_000_000, 30 * time.Minute},
+		{1_000_000_000_000, 30 * time.Minute},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprint(tt.expiresIn), func(t *testing.T) {
+			t.Parallel()
+			r := newLoginRun(t)
+			r.s.Intercept(rewrite("/device/code", map[string]any{"interval": 1, "expires_in": tt.expiresIn}))
+			r.start()
+			r.sleeping()
+			if got := r.calls(); len(got) != 1 || !got[0].expires.Equal(loginStart.Add(tt.term)) {
+				t.Errorf("show calls = %+v, want one with the code expiring at %v", got, loginStart.Add(tt.term))
+			}
+			r.clk.Advance(tt.term)
+			if !r.settle() {
+				t.Fatal("Login polls past the term of the code")
+			}
+			if err := r.wait(); !errors.Is(err, yandexrest.ErrCodeExpired) {
+				t.Errorf("Login() error = %v, want ErrCodeExpired", err)
+			}
+			if n := r.polls(); n != 0 {
+				t.Errorf("polls = %d, want 0", n)
+			}
+			r.noFile()
+		})
+	}
+}
+
+func TestLoginTokenTermBounds(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		expiresIn any
+		term      time.Duration
+	}{
+		{-5, time.Minute},
+		{0, time.Minute},
+		{nil, time.Minute},
+		{10_000_000_000, 2 * 365 * 24 * time.Hour},
+		{1_000_000_000_000, 2 * 365 * 24 * time.Hour},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprint(tt.expiresIn), func(t *testing.T) {
+			t.Parallel()
+			r := newLoginRun(t)
+			r.s.Intercept(rewrite("/token", map[string]any{"expires_in": tt.expiresIn}))
+			r.start()
+			r.sleeping()
+			r.clk.Advance(5 * time.Second)
+			if err := r.wait(); err != nil {
+				t.Fatalf("Login() error = %v", err)
+			}
+			want := loginStart.Add(5 * time.Second).Add(tt.term)
+			if got, err := r.auth.Status("yandex"); err != nil || !got.Equal(want) {
+				t.Errorf("Status() = %v, %v, want %v", got, err, want)
+			}
+		})
 	}
 }
 

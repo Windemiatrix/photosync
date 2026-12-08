@@ -20,6 +20,20 @@ var (
 	ErrDenied = errors.New("yandexrest: the sign-in was denied")
 )
 
+// The numbers of an answer are bounded in whole seconds, before they become a
+// time.Duration: a huge one would overflow into a negative wait and spin the
+// polling, and a token with no term left would be refreshed at every call.
+const (
+	maxInterval  = 60
+	maxCodeTerm  = 30 * 60
+	minTokenTerm = 60
+	maxTokenTerm = 2 * 365 * 24 * 60 * 60
+)
+
+func clamp(sec, lo, hi int64) time.Duration {
+	return time.Duration(min(max(sec, lo), hi)) * time.Second
+}
+
 type deviceCode struct {
 	DeviceCode string `json:"device_code"`
 	UserCode   string `json:"user_code"`
@@ -37,7 +51,8 @@ type tokenAnswer struct {
 // the Endpoints, the code as the server gave it and when the code expires; then
 // it waits for the user by the clock and writes the token file. The code is
 // untrusted text of the server. Errors: ErrNoClient and an error for a remote
-// that is not a file name, both before any request; ErrCodeExpired; ErrDenied;
+// that is not a file name, both before any request; ErrCodeExpired, also when
+// the code has expired by the clock, with no request after that; ErrDenied;
 // an error that wraps the error of ctx; domain.ErrUnsafePermissions when the
 // token directory is open to others, found only when writing, after the user
 // confirmed; any other answer of OAuth with its code. On any error the token
@@ -64,13 +79,19 @@ func (a *Auth) Login(ctx context.Context, remote string, show func(url, code str
 	if dc.DeviceCode == "" || dc.UserCode == "" {
 		return errBadAnswer
 	}
+	expires := a.clock.Now().Add(clamp(dc.ExpiresIn, 1, maxCodeTerm))
 	// The page is Verify, never one named by the answer: the server could send
 	// the user anywhere.
-	show(a.endpoints.Verify, dc.UserCode, a.clock.Now().Add(time.Duration(dc.ExpiresIn)*time.Second))
-	interval := time.Duration(dc.Interval) * time.Second
+	show(a.endpoints.Verify, dc.UserCode, expires)
+	interval := clamp(dc.Interval, 1, maxInterval)
 	for {
-		if err := a.clock.Sleep(ctx, interval); err != nil {
+		if err := a.clock.Sleep(ctx, min(interval, expires.Sub(a.clock.Now()))); err != nil {
 			return fmt.Errorf("yandexrest: %w", err)
+		}
+		// A server that never answers expired_token must not keep the user
+		// waiting past the term that it gave.
+		if !a.clock.Now().Before(expires) {
+			return ErrCodeExpired
 		}
 		var t tokenAnswer
 		err = a.post(ctx, "/token", url.Values{
@@ -87,7 +108,7 @@ func (a *Auth) Login(ctx context.Context, remote string, show func(url, code str
 				Origin:   a.endpoints.API,
 				Access:   t.Access,
 				Refresh:  t.Refresh,
-				Expires:  a.clock.Now().Add(time.Duration(t.ExpiresIn) * time.Second),
+				Expires:  a.clock.Now().Add(clamp(t.ExpiresIn, minTokenTerm, maxTokenTerm)),
 				DeviceID: deviceID,
 			})
 		}
@@ -96,7 +117,7 @@ func (a *Auth) Login(ctx context.Context, remote string, show func(url, code str
 		case "slow_down":
 			// RFC 8628, section 3.5: the slower interval holds for the rest of
 			// the polling.
-			interval += 5 * time.Second
+			interval = min(interval+5*time.Second, maxInterval*time.Second)
 		case "expired_token":
 			return ErrCodeExpired
 		case "access_denied":
