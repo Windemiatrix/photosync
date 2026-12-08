@@ -42,7 +42,9 @@ func oauthCode(err error) string {
 }
 
 // The form goes in the body, never in the URL: an error of net/http quotes the
-// URL, and the form holds the client secret and the tokens.
+// URL, and the form holds the client secret and the tokens. A nil v reads the
+// body of a 200 within the limit but does not decode it: revoke_token needs
+// nothing from it, and the service does not promise JSON there.
 func (a *Auth) post(ctx context.Context, path string, form url.Values, v any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.endpoints.OAuth+path, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -76,7 +78,7 @@ func (a *Auth) post(ctx context.Context, path string, form url.Values, v any) er
 		}
 		return &oauthError{status: resp.StatusCode, code: e.Code}
 	}
-	if json.Unmarshal(data, v) != nil {
+	if v != nil && json.Unmarshal(data, v) != nil {
 		return errBadAnswer
 	}
 	return nil

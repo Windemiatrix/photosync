@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/Windemiatrix/photosync/internal/clock"
@@ -31,7 +32,8 @@ func Yandex() Endpoints {
 }
 
 // Auth signs in to Yandex and keeps the tokens of each remote in dir, one file
-// per remote.
+// per remote. One Auth serves a process: its methods are safe for concurrent
+// use.
 type Auth struct {
 	endpoints Endpoints
 	clock     clock.Clock
@@ -41,6 +43,11 @@ type Auth struct {
 	clientSecret string
 	dir          string
 	http         *http.Client
+
+	// Calls of Token wait for the one that refreshes and find its tokens in
+	// cache; the cache also spares a read of the file on every request.
+	mu    sync.Mutex
+	cache map[string]tokens
 }
 
 // NewAuth returns an Auth that keeps the token files in dir. An empty clientID
@@ -53,6 +60,7 @@ func NewAuth(e Endpoints, c clock.Clock, clientID string, clientSecret domain.Se
 		clientSecret: string(clientSecret),
 		dir:          dir,
 		http:         newHTTPClient(),
+		cache:        map[string]tokens{},
 	}
 }
 
@@ -84,16 +92,23 @@ func (a *Auth) Status(remote string) (expires time.Time, err error) {
 	if err != nil {
 		return time.Time{}, err
 	}
+	t, err := a.usable(path)
+	return t.Expires, err
+}
+
+func (a *Auth) usable(path string) (tokens, error) {
 	t, err := readTokens(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, errBadFile):
-		return time.Time{}, domain.ErrAuthRequired
+		return tokens{}, domain.ErrAuthRequired
 	case err != nil:
-		return time.Time{}, err
-	case t.Origin != a.endpoints.API:
-		return time.Time{}, domain.ErrAuthRequired
-	case !t.Expires.IsZero() && !a.clock.Now().Before(t.Expires) && t.Refresh == "":
-		return time.Time{}, domain.ErrAuthRequired
+		return tokens{}, err
+	case t.Origin != a.endpoints.API, a.expired(t) && t.Refresh == "":
+		return tokens{}, domain.ErrAuthRequired
 	}
-	return t.Expires, nil
+	return t, nil
+}
+
+func (a *Auth) expired(t tokens) bool {
+	return !t.Expires.IsZero() && !a.clock.Now().Before(t.Expires)
 }
