@@ -2,11 +2,13 @@ package yandexrest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -52,15 +54,20 @@ func writeFile(t *testing.T, dir, body string, mode fs.FileMode) string {
 
 func wantGood(t *testing.T, got tokens, err error) {
 	t.Helper()
+	wantTokens(t, got, err, goodTokens)
+}
+
+func wantTokens(t *testing.T, got tokens, err error, want tokens) {
+	t.Helper()
 	if err != nil {
 		t.Fatalf("readTokens() error = %v", err)
 	}
-	if !got.Expires.Equal(goodTokens.Expires) {
-		t.Errorf("Expires = %v, want %v", got.Expires, goodTokens.Expires)
+	if !got.Expires.Equal(want.Expires) {
+		t.Errorf("Expires = %v, want %v", got.Expires, want.Expires)
 	}
-	got.Expires = goodTokens.Expires
-	if got != goodTokens {
-		t.Errorf("readTokens() = %+v, want %+v", got, goodTokens)
+	got.Expires = want.Expires
+	if got != want {
+		t.Errorf("readTokens() = %+v, want %+v", got, want)
 	}
 }
 
@@ -68,18 +75,56 @@ func wantGood(t *testing.T, got tokens, err error) {
 func wantUnsafe(t *testing.T, err error, path string) {
 	t.Helper()
 	if !errors.Is(err, domain.ErrUnsafePermissions) {
-		t.Errorf("readTokens() error = %v, want domain.ErrUnsafePermissions", err)
+		t.Errorf("error = %v, want domain.ErrUnsafePermissions", err)
 		return
 	}
 	if !strings.Contains(err.Error(), path) {
-		t.Errorf("readTokens() error %q does not name %s", err, path)
+		t.Errorf("error %q does not name %s", err, path)
 	}
 }
 
 func wantNotExist(t *testing.T, err error) {
 	t.Helper()
 	if !errors.Is(err, fs.ErrNotExist) || errors.Is(err, domain.ErrUnsafePermissions) {
-		t.Errorf("readTokens() error = %v, want fs.ErrNotExist only", err)
+		t.Errorf("error = %v, want fs.ErrNotExist only", err)
+	}
+}
+
+func wantMode(t *testing.T, path string, want fs.FileMode) {
+	t.Helper()
+	fi, err := os.Lstat(path)
+	if err != nil {
+		t.Errorf("Lstat(%s) error = %v", path, err)
+		return
+	}
+	if fi.Mode() != want {
+		t.Errorf("mode of %s = %v, want %v", path, fi.Mode(), want)
+	}
+}
+
+func wantNames(t *testing.T, dir string, want ...string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range entries {
+		got = append(got, e.Name())
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("%s holds %q, want %q", dir, got, want)
+	}
+}
+
+func wantContent(t *testing.T, path, want string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != want {
+		t.Errorf("%s holds %q, want %q", path, data, want)
 	}
 }
 
@@ -293,4 +338,155 @@ func TestTokenPath(t *testing.T) {
 	if p, err := tokenPath("/d", "yandex"); err != nil || p != "/d/yandex.json" {
 		t.Errorf(`tokenPath("yandex") = %q, %v; want "/d/yandex.json", nil`, p, err)
 	}
+}
+
+// The umask belongs to the process, so the test is not parallel: parallel
+// tests start only after the sequential ones end.
+func TestWriteTokensMode(t *testing.T) {
+	for _, mask := range []int{0, 0o077} {
+		t.Run(fmt.Sprintf("umask %04o", mask), func(t *testing.T) {
+			old := syscall.Umask(mask)
+			t.Cleanup(func() { syscall.Umask(old) })
+			dir := filepath.Join(t.TempDir(), "photosync", "tokens")
+			path := filepath.Join(dir, "yandex.json")
+			if err := writeTokens(path, goodTokens); err != nil {
+				t.Fatalf("writeTokens() error = %v", err)
+			}
+			wantMode(t, dir, fs.ModeDir|0o700)
+			wantMode(t, path, 0o600)
+		})
+	}
+}
+
+func TestWriteTokensCanary(t *testing.T) {
+	t.Parallel()
+	access, refresh := canary.Marker(), canary.Marker()
+	// Decoded rather than assigned, so that the test still builds when a field
+	// turns into domain.Secret, whose JSON is "***".
+	var want tokens
+	body := `{"origin":"https://cloud-api.yandex.net","access_token":"` + access + `","refresh_token":"` + refresh + `"}`
+	if err := json.Unmarshal([]byte(body), &want); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(privateDir(t), "yandex.json")
+	if err := writeTokens(path, want); err != nil {
+		t.Fatalf("writeTokens() error = %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, marker := range map[string]string{"access": access, "refresh": refresh} {
+		if canary.Leaks(marker, map[string][]byte{"file": data}) == nil {
+			t.Errorf("the token file lacks the %s token", name)
+		}
+	}
+	got, err := readTokens(path)
+	wantTokens(t, got, err, want)
+}
+
+func TestWriteTokensOverwrite(t *testing.T) {
+	t.Parallel()
+	dir := privateDir(t)
+	path := writeFile(t, dir, goodFile, 0o600)
+	newer := goodTokens
+	newer.Access = "a2"
+	if err := writeTokens(path, newer); err != nil {
+		t.Fatalf("writeTokens() error = %v", err)
+	}
+	got, err := readTokens(path)
+	wantTokens(t, got, err, newer)
+	wantNames(t, dir, "yandex.json")
+}
+
+// rename belongs to the package, so the test is not parallel.
+func TestWriteTokensRenameFails(t *testing.T) {
+	dir := privateDir(t)
+	path := writeFile(t, dir, goodFile, 0o600)
+	failed := errors.New("rename failed")
+	old := rename
+	rename = func(string, string) error { return failed }
+	t.Cleanup(func() { rename = old })
+	newer := goodTokens
+	newer.Access = "a2"
+	if err := writeTokens(path, newer); !errors.Is(err, failed) {
+		t.Errorf("writeTokens() error = %v, want the error of rename", err)
+	}
+	wantContent(t, path, goodFile)
+	wantNames(t, dir, "yandex.json")
+}
+
+func TestWriteTokensDir(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []fs.FileMode{0o755, 0o750} {
+		t.Run(fmt.Sprintf("%04o", uint32(mode)), func(t *testing.T) {
+			t.Parallel()
+			dir := privateDir(t)
+			if err := os.Chmod(dir, mode); err != nil {
+				t.Fatal(err)
+			}
+			wantUnsafe(t, writeTokens(filepath.Join(dir, "yandex.json"), goodTokens), dir)
+			wantNames(t, dir)
+		})
+	}
+	t.Run("link to a private directory", func(t *testing.T) {
+		t.Parallel()
+		target := privateDir(t)
+		dir := filepath.Join(t.TempDir(), "tokens")
+		if err := os.Symlink(target, dir); err != nil {
+			t.Fatal(err)
+		}
+		wantUnsafe(t, writeTokens(filepath.Join(dir, "yandex.json"), goodTokens), dir)
+		wantNames(t, target)
+	})
+}
+
+func TestWriteTokensOverLink(t *testing.T) {
+	t.Parallel()
+	target := filepath.Join(privateDir(t), "other.json")
+	if err := os.WriteFile(target, []byte("other"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(privateDir(t), "yandex.json")
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeTokens(path, goodTokens); err != nil {
+		t.Fatalf("writeTokens() error = %v", err)
+	}
+	wantMode(t, path, 0o600)
+	wantContent(t, target, "other")
+}
+
+func TestRemoveTokens(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []fs.FileMode{0o600, 0o644} {
+		t.Run(fmt.Sprintf("%04o", uint32(mode)), func(t *testing.T) {
+			t.Parallel()
+			path := writeFile(t, privateDir(t), goodFile, mode)
+			if err := removeTokens(path); err != nil {
+				t.Fatalf("removeTokens() error = %v", err)
+			}
+			_, err := os.Lstat(path)
+			wantNotExist(t, err)
+		})
+	}
+	t.Run("link", func(t *testing.T) {
+		t.Parallel()
+		target := writeFile(t, privateDir(t), goodFile, 0o600)
+		path := filepath.Join(privateDir(t), "yandex.json")
+		if err := os.Symlink(target, path); err != nil {
+			t.Fatal(err)
+		}
+		if err := removeTokens(path); err != nil {
+			t.Fatalf("removeTokens() error = %v", err)
+		}
+		_, err := os.Lstat(path)
+		wantNotExist(t, err)
+		wantContent(t, target, goodFile)
+	})
+	t.Run("no file", func(t *testing.T) {
+		t.Parallel()
+		wantNotExist(t, removeTokens(filepath.Join(privateDir(t), "yandex.json")))
+	})
 }
