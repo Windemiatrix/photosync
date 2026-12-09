@@ -2,9 +2,11 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -16,16 +18,47 @@ import (
 )
 
 func newRemote(c i18n.Catalog, e env, format cliout.Format, color bool) *cobra.Command {
+	auth := command(c, "remote.auth", "auth")
+	auth.Args = remoteName(c)
+	auth.RunE = func(cmd *cobra.Command, args []string) error {
+		a, err := tokenAuth(e)
+		if err != nil {
+			return err
+		}
+		name := args[0]
+		_, err = a.Status(name)
+		switch {
+		case err == nil:
+			return usageError{key: "err.auth.already", args: []any{name}}
+		case !errors.Is(err, domain.ErrAuthRequired):
+			return authError(err, name)
+		}
+		show := func(url, code string, expires time.Time) {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s\n  %s\n  %s\n  %s\n  %s\n",
+				c.T("ui.auth.title", name), c.T("ui.auth.open", url), c.T("ui.auth.code", i18n.Escape(code)),
+				c.T("ui.auth.allow"), c.T("ui.auth.wait", expires.Local().Format("15:04"), c.Duration(expires.Sub(e.clock.Now()))))
+		}
+		if err = a.Login(cmd.Context(), name, show); err != nil {
+			return authError(err, name)
+		}
+		// Only another process that removes the file in between fails this.
+		expires, err := a.Status(name)
+		if err != nil {
+			return authError(err, name)
+		}
+		return cliout.Write(cmd.OutOrStdout(), format, authResult{c: c, until: expires, Remote: name, Expires: expires.UTC().Format(time.RFC3339)})
+	}
+
 	logout := command(c, "remote.logout", "logout")
 	logout.Args = remoteName(c)
 	logout.RunE = func(cmd *cobra.Command, args []string) error {
-		dir := tokenDir(e.home)
-		if dir == "" {
-			return usageError{key: "err.auth.home_unknown"}
+		a, err := tokenAuth(e)
+		if err != nil {
+			return err
 		}
 		name := args[0]
 		r := logoutResult{c: c, Remote: name}
-		err := newAuth(e, dir).Revoke(cmd.Context(), name)
+		err = a.Revoke(cmd.Context(), name)
 		notRevoked := errors.Is(err, yandexrest.ErrNotRevoked)
 		switch {
 		case err == nil:
@@ -50,7 +83,7 @@ func newRemote(c i18n.Catalog, e env, format cliout.Format, color bool) *cobra.C
 	group := command(c, "remote", "remote")
 	group.Args = noArgs
 	group.RunE = func(cmd *cobra.Command, _ []string) error { return cmd.Help() }
-	group.AddCommand(logout)
+	group.AddCommand(auth, logout)
 	return group
 }
 
@@ -80,16 +113,31 @@ func tokenDir(home string) string {
 	return filepath.Join(home, ".config", "photosync", "tokens")
 }
 
+func tokenAuth(e env) (*yandexrest.Auth, error) {
+	dir := tokenDir(e.home)
+	if dir == "" {
+		return nil, usageError{key: "err.auth.home_unknown"}
+	}
+	return newAuth(e, dir), nil
+}
+
 func newAuth(e env, dir string) *yandexrest.Auth {
 	return yandexrest.NewAuth(e.yandex, e.clock, e.clientID, domain.Secret(e.clientSecret), dir)
 }
 
-// Only an unsafe path has advice for the user; any other error becomes
+// Only the errors below have advice for the user; any other error becomes
 // err.unexpected with its cause in the details.
 func authError(err error, remote string) error {
 	var unsafe *fs.PathError
-	if errors.Is(err, domain.ErrUnsafePermissions) && errors.As(err, &unsafe) {
+	switch {
+	case errors.Is(err, domain.ErrUnsafePermissions) && errors.As(err, &unsafe):
 		return usageError{key: "err.auth.token_file_permissions", args: []any{remote}, detail: i18n.Escape(unsafe.Path)}
+	case errors.Is(err, yandexrest.ErrNoClient):
+		return usageError{key: "err.auth.no_client"}
+	case errors.Is(err, yandexrest.ErrCodeExpired):
+		return usageError{key: "err.auth.code_expired", args: []any{remote}}
+	case errors.Is(err, yandexrest.ErrDenied):
+		return usageError{key: "err.auth.denied", args: []any{remote}}
 	}
 	return err
 }
@@ -106,6 +154,20 @@ func revokeCause(c i18n.Catalog, err error) string {
 		err = causes[len(causes)-1]
 	}
 	return i18n.Escape(err.Error())
+}
+
+// json and yaml print every exported field, so a new field is a new key of the
+// output. until is the same moment as Expires: the text shows it as a local
+// date, the keys as UTC.
+type authResult struct {
+	c       i18n.Catalog
+	until   time.Time
+	Remote  string `json:"remote" yaml:"remote"`
+	Expires string `json:"expires" yaml:"expires"`
+}
+
+func (r authResult) Document() cliout.Document {
+	return cliout.Document{Title: r.c.T("ui.auth.done", r.Remote, r.until.Local().Format(time.DateOnly))}
 }
 
 // json and yaml print every exported field, so a new field is a new key of the

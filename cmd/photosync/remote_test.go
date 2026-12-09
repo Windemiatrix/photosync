@@ -1,14 +1,18 @@
 package main
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,20 +25,41 @@ import (
 	"github.com/Windemiatrix/photosync/internal/testkit/yandextest"
 )
 
-const realWait = 10 * time.Second
+const (
+	realWait  = 10 * time.Second
+	verifyURL = "https://verify.example/device"
+	// The emulator gives a token for a year, and the user confirms 5 s after
+	// remoteStart, the first poll: 365 days later is 2028-12-07, as 2028 is a
+	// leap year. Three hours before midnight UTC the local date east of UTC+3,
+	// as in the time zone of CI, is already the next day: the text must show it.
+	signedUntil = "2028-12-07T21:00:05Z"
+)
 
-var remoteStart = time.Date(2027, 12, 8, 12, 0, 0, 0, time.UTC)
+var (
+	remoteStart = time.Date(2027, 12, 8, 21, 0, 0, 0, time.UTC)
+	signedAt    = time.Date(2028, 12, 7, 21, 0, 5, 0, time.UTC)
+)
 
 type remoteRun struct {
 	t      *testing.T
 	s      *yandextest.Server
+	clk    *clock.Fake
 	home   string
 	target string // what a link in the token folder leads to
 }
 
 func newRemoteRun(t *testing.T) *remoteRun {
 	t.Helper()
-	return &remoteRun{t: t, s: yandextest.New(t), home: t.TempDir()}
+	return &remoteRun{t: t, s: yandextest.New(t), clk: clock.NewFake(remoteStart), home: t.TempDir()}
+}
+
+func (r *remoteRun) endpoints() yandexrest.Endpoints {
+	return yandexrest.Endpoints{API: r.s.API.URL, OAuth: r.s.API.URL, Verify: verifyURL}
+}
+
+func (r *remoteRun) status() (time.Time, error) {
+	a := yandexrest.NewAuth(r.endpoints(), r.clk.Clock, r.s.ClientID, domain.Secret(r.s.ClientSecret), r.tokens())
+	return a.Status("yandex")
 }
 
 func (r *remoteRun) tokens() string { return filepath.Join(r.home, ".config", "photosync", "tokens") }
@@ -44,13 +69,56 @@ func (r *remoteRun) file() string { return filepath.Join(r.tokens(), "yandex.jso
 func (r *remoteRun) run(withClient bool, args ...string) (code int, stdout, stderr string) {
 	e, out, errOut := testEnv(args, colorTerm, false)
 	e.home = r.home
-	e.clock = clock.NewFake(remoteStart).Clock
-	e.yandex = yandexrest.Endpoints{API: r.s.API.URL, OAuth: r.s.API.URL, Verify: "https://verify.example/device"}
+	e.clock = r.clk.Clock
+	e.yandex = r.endpoints()
 	if withClient {
 		e.clientID, e.clientSecret = r.s.ClientID, r.s.ClientSecret
 	}
 	code = run(e)
 	return code, out.String(), errOut.String()
+}
+
+// runAuth plays the user: once the command waits for the confirmation, the
+// clock moves by wait; wait 0 is for a command that must not wait. A command
+// that hangs fails the test.
+func (r *remoteRun) runAuth(withClient bool, wait time.Duration, args ...string) (code int, stdout, stderr string) {
+	t := r.t
+	t.Helper()
+	type result struct {
+		code           int
+		stdout, stderr string
+	}
+	done := make(chan result, 1)
+	// After a failure the command may still sleep on the fake clock; the code
+	// then expires and the goroutine ends.
+	t.Cleanup(func() { r.clk.Advance(time.Hour) })
+	go func() {
+		code, stdout, stderr := r.run(withClient, args...)
+		done <- result{code, stdout, stderr}
+	}()
+	timeout := time.After(realWait)
+	if wait > 0 {
+		asleep := make(chan struct{})
+		go func() {
+			r.clk.BlockUntil(1)
+			close(asleep)
+		}()
+		select {
+		case <-asleep:
+			r.clk.Advance(wait)
+		case res := <-done:
+			return res.code, res.stdout, res.stderr
+		case <-timeout:
+			t.Fatal("remote auth neither waited for the user nor finished")
+		}
+	}
+	select {
+	case res := <-done:
+		return res.code, res.stdout, res.stderr
+	case <-timeout:
+		t.Fatal("remote auth did not finish")
+		return 0, "", ""
+	}
 }
 
 // signIn makes the token file through Login: the format of the file is the
@@ -59,8 +127,7 @@ func (r *remoteRun) signIn() {
 	t := r.t
 	t.Helper()
 	clk := clock.NewFake(remoteStart)
-	e := yandexrest.Endpoints{API: r.s.API.URL, OAuth: r.s.API.URL, Verify: "https://verify.example/device"}
-	a := yandexrest.NewAuth(e, clk.Clock, r.s.ClientID, domain.Secret(r.s.ClientSecret), r.tokens())
+	a := yandexrest.NewAuth(r.endpoints(), clk.Clock, r.s.ClientID, domain.Secret(r.s.ClientSecret), r.tokens())
 	ctx, cancel := context.WithTimeout(t.Context(), realWait)
 	defer cancel()
 	done := make(chan error, 1)
@@ -130,8 +197,9 @@ func (r *remoteRun) assertNoSecrets(stdout, stderr string) {
 			t.Errorf("request %s %s went to the host of the files", q.Method, q.Path)
 		}
 	}
-	if len(r.s.Issued()) > 0 && codes == 0 {
-		t.Fatal("tokens were issued, but no device code is among the markers: the journal of /token changed")
+	asked := slices.ContainsFunc(r.s.Requests(), func(q yandextest.Request) bool { return q.Path == "/device/code" })
+	if (asked || len(r.s.Issued()) > 0) && codes == 0 {
+		t.Fatal("a device code was asked for, but none is among the markers: the journal of /token changed")
 	}
 	for _, m := range markers {
 		if got := canary.Leaks(m, places); got != nil {
@@ -165,6 +233,13 @@ func TestRemoteUsage(t *testing.T) {
 		{name: "wrong name, en", args: []string{"--lang", "en", "remote", "logout", "Bad/Name"}, lang: "en", key: "err.cli.remote_name_invalid", detail: "Bad/Name"},
 		{name: "unknown command", args: []string{"remote", "bogus"}, key: "err.cli.unknown_command", kargs: []any{"bogus", "photosync remote"}},
 		{name: "typo", args: []string{"remote", "logot"}, key: "err.cli.unknown_command_typo", kargs: []any{"logot", "remote logout"}},
+		{name: "auth: typo", args: []string{"remote", "aut"}, key: "err.cli.unknown_command_typo", kargs: []any{"aut", "remote auth"}},
+		{name: "auth: no name", args: []string{"remote", "auth"}, key: "err.cli.remote_missing", kargs: []any{"remote auth"}},
+		{name: "auth: no name, en", args: []string{"--lang", "en", "remote", "auth"}, lang: "en", key: "err.cli.remote_missing", kargs: []any{"remote auth"}},
+		{name: "auth: two names", args: []string{"remote", "auth", "yandex", "extra"}, key: "err.cli.extra_args", kargs: []any{"remote auth", "extra"}},
+		{name: "auth: control characters in the extra argument", args: []string{"remote", "auth", "yandex", "x" + evil}, key: "err.cli.extra_args", kargs: []any{"remote auth", i18n.Escape("x" + evil)}},
+		{name: "auth: slash", args: []string{"remote", "auth", "Bad/Name"}, key: "err.cli.remote_name_invalid", detail: "Bad/Name"},
+		{name: "auth: control characters", args: []string{"remote", "auth", "x" + evil}, key: "err.cli.remote_name_invalid", detail: "x" + evil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -204,8 +279,25 @@ func TestRemoteHelp(t *testing.T) {
 	const ruGroupLong = "Команды входа в облако. Вход даёт photosync доступ к Яндекс Диску;\n" +
 		"выход удаляет файл токенов и отзывает этот доступ."
 	ruGroup := ruGroupLong + "\n\nИспользование:\n  photosync remote <команда> [флаги]\n\n" +
-		"Команды:\n  logout      выйти: удалить файл токенов и отозвать доступ\n\n" +
+		"Команды:\n  auth        войти в Яндекс Диск по коду\n  logout      выйти: удалить файл токенов и отозвать доступ\n\n" +
 		flags["ru"] + "\nСправка о команде: photosync help remote <команда>\n"
+	ruAuth := "Входит в Яндекс Диск без пароля: печатает адрес и код, вы открываете\n" +
+		"адрес в браузере, вводите код и разрешаете доступ. Токен сохраняется\n" +
+		"в ~/.config/photosync/tokens/<имя>.json, читать его можете только вы.\n" +
+		"Данные в «Фото» и в облаке команда не меняет.\n" +
+		"<имя> — имя облака, как в remotes[].name файла конфигурации.\n" +
+		"Код возврата 0 — вход выполнен; 1 — вход не выполнен.\n" +
+		"Выйти: photosync remote logout <имя>.\n\n" +
+		"Использование:\n  photosync remote auth <имя> [флаги]\n\n" + flags["ru"]
+	enAuth := "Signs in to Yandex Disk without a password: it prints an address and a\n" +
+		"code; you open the address in a browser, enter the code and allow\n" +
+		"access. The token is saved to ~/.config/photosync/tokens/<name>.json,\n" +
+		"readable by you only. The command changes nothing in Photos or in the\n" +
+		"cloud. <name> is the name of the cloud, as in remotes[].name of the\n" +
+		"configuration file.\n" +
+		"Exit code 0: signed in; 1: not signed in.\n" +
+		"To sign out: photosync remote logout <name>.\n\n" +
+		"Usage:\n  photosync remote auth <name> [flags]\n\n" + flags["en"]
 	ruLogout := "Удаляет файл токенов облака и отзывает доступ photosync у Яндекса.\n" +
 		"Файл удаляется, даже если отозвать доступ не удалось; тогда команда\n" +
 		"подсказывает, как отозвать его вручную. Данные в «Фото» и в облаке\n" +
@@ -227,6 +319,9 @@ func TestRemoteHelp(t *testing.T) {
 		{[]string{"remote"}, ruGroup},
 		{[]string{"remote", "--help"}, ruGroup},
 		{[]string{"help", "remote"}, ruGroup},
+		{[]string{"help", "remote", "auth"}, ruAuth},
+		{[]string{"remote", "auth", "--help"}, ruAuth},
+		{[]string{"--lang", "en", "remote", "auth", "-h"}, enAuth},
 		{[]string{"help", "remote", "logout"}, ruLogout},
 		{[]string{"remote", "logout", "--help"}, ruLogout},
 		{[]string{"--lang", "en", "remote", "logout", "-h"}, enLogout},
@@ -266,26 +361,28 @@ func TestTokenDir(t *testing.T) {
 
 // A relative home would put the tokens in the current directory; the test is
 // not parallel because Chdir changes it for the whole process.
-func TestLogoutHomeUnknown(t *testing.T) {
+func TestHomeUnknown(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
-	for _, home := range []string{"", "rel", "."} {
-		t.Run("home "+home, func(t *testing.T) {
-			e, stdout, stderr := testEnv([]string{"remote", "logout", "yandex"}, colorTerm, false)
-			e.home = home
-			if code := run(e); code != 1 {
-				t.Errorf("exit code = %d, want 1", code)
-			}
-			if stdout.Len() != 0 {
-				t.Errorf("stdout = %q, want empty", stdout.String())
-			}
-			if got, want := stderr.String(), errorBlock(t, i18n.New("ru"), "err.auth.home_unknown", nil, nil); got != want {
-				t.Errorf("stderr = %q, want %q", got, want)
-			}
-			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
-				t.Errorf("the current directory holds %v (%v), want nothing", entries, err)
-			}
-		})
+	for _, verb := range []string{"logout", "auth"} {
+		for _, home := range []string{"", "rel", "."} {
+			t.Run(verb+" home "+home, func(t *testing.T) {
+				e, stdout, stderr := testEnv([]string{"remote", verb, "yandex"}, colorTerm, false)
+				e.home = home
+				if code := run(e); code != 1 {
+					t.Errorf("exit code = %d, want 1", code)
+				}
+				if stdout.Len() != 0 {
+					t.Errorf("stdout = %q, want empty", stdout.String())
+				}
+				if got, want := stderr.String(), errorBlock(t, i18n.New("ru"), "err.auth.home_unknown", nil, nil); got != want {
+					t.Errorf("stderr = %q, want %q", got, want)
+				}
+				if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+					t.Errorf("the current directory holds %v (%v), want nothing", entries, err)
+				}
+			})
+		}
 	}
 }
 
@@ -488,5 +585,260 @@ func TestLogoutResultTags(t *testing.T) {
 
 	if got, want := exportedFields(t, reflect.TypeFor[logoutResult]()), []string{"Remote", "Removed", "Revoked"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("exported fields = %v, want %v", got, want)
+	}
+}
+
+func TestAuthResultTags(t *testing.T) {
+	t.Parallel()
+
+	if got, want := exportedFields(t, reflect.TypeFor[authResult]()), []string{"Remote", "Expires"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("exported fields = %v, want %v", got, want)
+	}
+}
+
+// The user reads the time on a local clock.
+func authScreen(t *testing.T, c i18n.Catalog, code string) string {
+	t.Helper()
+	until := remoteStart.Add(5 * time.Minute)
+	return msg(t, c, "ui.auth.title", "yandex") + "\n" +
+		"  " + msg(t, c, "ui.auth.open", verifyURL) + "\n" +
+		"  " + msg(t, c, "ui.auth.code", i18n.Escape(code)) + "\n" +
+		"  " + msg(t, c, "ui.auth.allow") + "\n" +
+		"  " + msg(t, c, "ui.auth.wait", until.Local().Format("15:04"), c.Duration(5*time.Minute)) + "\n"
+}
+
+// The literals of json and yaml are the contract of the keys.
+func authStdout(t *testing.T, c i18n.Catalog, format string) string {
+	t.Helper()
+	switch format {
+	case "json":
+		return "{\n  \"remote\": \"yandex\",\n  \"expires\": \"" + signedUntil + "\"\n}\n"
+	case "yaml":
+		return "remote: yandex\nexpires: \"" + signedUntil + "\"\n"
+	}
+	return msg(t, c, "ui.auth.done", "yandex", signedAt.Local().Format(time.DateOnly)) + "\n"
+}
+
+// The user code comes from the network, so it can carry control characters.
+func userCode(code string) func(*remoteRun) {
+	return func(r *remoteRun) {
+		r.s.Intercept(func(w http.ResponseWriter, q *http.Request, next http.Handler) {
+			if q.URL.Path != "/device/code" {
+				next.ServeHTTP(w, q)
+				return
+			}
+			rec := httptest.NewRecorder()
+			next.ServeHTTP(rec, q)
+			var body map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				r.t.Error(err)
+				return
+			}
+			body["user_code"] = code
+			_ = json.NewEncoder(w).Encode(body)
+		})
+	}
+}
+
+// A file for another API is not a sign-in: auth must replace it, not refuse.
+func otherOrigin(r *remoteRun) {
+	other := &remoteRun{t: r.t, s: yandextest.New(r.t), home: r.home}
+	other.signIn()
+}
+
+// Without a token file only the folder can stop the sign-in before Yandex
+// issues a pair that could not be saved.
+func emptyTokens(linked bool) func(*remoteRun) {
+	return func(r *remoteRun) {
+		if err := os.MkdirAll(filepath.Dir(r.tokens()), 0o700); err != nil {
+			r.t.Fatal(err)
+		}
+		if linked {
+			if err := os.Symlink(r.t.TempDir(), r.tokens()); err != nil {
+				r.t.Fatal(err)
+			}
+			return
+		}
+		if err := os.Mkdir(r.tokens(), 0o755); err != nil { //nolint:gosec // G301: the wide mode is the input under test
+			r.t.Fatal(err)
+		}
+		if err := os.Chmod(r.tokens(), 0o755); err != nil { //nolint:gosec // G302: umask must not narrow the mode under test
+			r.t.Fatal(err)
+		}
+	}
+}
+
+func chmodFile(mode os.FileMode) func(*remoteRun) {
+	return func(r *remoteRun) {
+		r.signIn()
+		if err := os.Chmod(r.file(), mode); err != nil { //nolint:gosec // G302: the unsafe mode is the input under test
+			r.t.Fatal(err)
+		}
+	}
+}
+
+func TestAuth(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name, lang, format string
+		code               string // the user code on the screen; "" for the one of the emulator
+		setup              func(*remoteRun)
+	}{
+		{name: "text"},
+		{name: "json", format: "json"},
+		{name: "yaml", format: "yaml"},
+		{name: "en", lang: "en"},
+		{name: "en, json", lang: "en", format: "json"},
+		{name: "control characters in the user code", code: "1234" + evil, setup: userCode("1234" + evil)},
+		{name: "file of another origin", setup: otherOrigin},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			r := newRemoteRun(t)
+			if tt.setup != nil {
+				tt.setup(r)
+			}
+			args := []string{"remote", "auth", "yandex"}
+			if tt.lang != "" {
+				args = append(args, "--lang", tt.lang)
+			}
+			if tt.format != "" {
+				args = append(args, "--output", tt.format)
+			}
+			code, stdout, stderr := r.runAuth(true, 5*time.Second, args...)
+			c := i18n.New(tt.lang)
+			shown := cmp.Or(tt.code, "1234567")
+
+			if code != 0 {
+				t.Errorf("exit code = %d, want 0", code)
+			}
+			if want := authStdout(t, c, tt.format); stdout != want {
+				t.Errorf("stdout = %q, want %q", stdout, want)
+			}
+			assertClean(t, stderr)
+			if want := authScreen(t, c, shown); stderr != want {
+				t.Errorf("stderr = %q, want %q", stderr, want)
+			}
+			if fi, err := os.Stat(r.file()); err != nil || fi.Mode().Perm() != 0o600 {
+				t.Errorf("the token file: %v, %v; want mode 0600", fi, err)
+			}
+			if expires, err := r.status(); err != nil || !expires.Equal(signedAt) {
+				t.Errorf("Status() = %v, %v; want the file of this server, good until %v", expires, err, signedAt)
+			}
+			issued := r.s.Issued()
+			if len(issued) == 0 {
+				t.Fatal("no token was issued")
+			}
+			if canary.Leaks(issued[0], map[string][]byte{"file": readFile(t, r.file())}) == nil {
+				t.Fatal("the token file lacks the issued token: the test would see no leak from it")
+			}
+			r.assertNoSecrets(stdout, stderr)
+		})
+	}
+}
+
+func TestAuthRefused(t *testing.T) {
+	t.Parallel()
+
+	signedIn := func(r *remoteRun) { r.signIn() }
+	poll := func(answer string) func(*remoteRun) { return func(r *remoteRun) { r.s.Poll(answer) } }
+	yandex := []any{"yandex"}
+	tests := []struct {
+		name, lang string
+		setup      func(*remoteRun)
+		noClient   bool
+		key        string
+		kargs      []any
+		screen     bool                    // the code was shown before the failure
+		detail     func(*remoteRun) string // "Подробности" of stderr; nil for none
+		kept       bool                    // the token file is as it was
+		absent     bool                    // there is no token file
+	}{
+		{name: "no client", noClient: true, key: "err.auth.no_client", absent: true},
+		{name: "no client, en", lang: "en", noClient: true, key: "err.auth.no_client", absent: true},
+		{name: "signed in", setup: signedIn, key: "err.auth.already", kargs: yandex, kept: true},
+		{name: "signed in, en", lang: "en", setup: signedIn, key: "err.auth.already", kargs: yandex, kept: true},
+		{name: "file open to others", setup: chmodFile(0o644), key: "err.auth.token_file_permissions", kargs: yandex, kept: true,
+			detail: func(r *remoteRun) string { return r.file() }},
+		{name: "linked file", setup: linkTokens(false), key: "err.auth.token_file_permissions", kargs: yandex,
+			detail: func(r *remoteRun) string { return r.file() }},
+		{name: "folder open to others", setup: chmodTokens(0o755), key: "err.auth.token_file_permissions", kargs: yandex, kept: true,
+			detail: func(r *remoteRun) string { return r.tokens() }},
+		{name: "folder open to others, en", lang: "en", setup: chmodTokens(0o755), key: "err.auth.token_file_permissions", kargs: yandex, kept: true,
+			detail: func(r *remoteRun) string { return r.tokens() }},
+		{name: "linked folder", setup: linkTokens(true), key: "err.auth.token_file_permissions", kargs: yandex,
+			detail: func(r *remoteRun) string { return r.tokens() }},
+		{name: "code expired", setup: poll("expired_token"), key: "err.auth.code_expired", kargs: yandex, screen: true, absent: true},
+		{name: "code expired, en", lang: "en", setup: poll("expired_token"), key: "err.auth.code_expired", kargs: yandex, screen: true, absent: true},
+		{name: "denied", setup: poll("access_denied"), key: "err.auth.denied", kargs: yandex, screen: true, absent: true},
+		{name: "denied, en", lang: "en", setup: poll("access_denied"), key: "err.auth.denied", kargs: yandex, screen: true, absent: true},
+		{name: "unknown answer to the poll", setup: poll("bad_verification_code"), key: "err.unexpected", screen: true, absent: true,
+			detail: func(*remoteRun) string { return "yandexrest: OAuth answered 400 bad_verification_code" }},
+		{name: "empty folder open to others", setup: emptyTokens(false), key: "err.auth.token_file_permissions", kargs: yandex, absent: true,
+			detail: func(r *remoteRun) string { return r.tokens() }},
+		{name: "empty linked folder", setup: emptyTokens(true), key: "err.auth.token_file_permissions", kargs: yandex, absent: true,
+			detail: func(r *remoteRun) string { return r.tokens() }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			r := newRemoteRun(t)
+			if tt.setup != nil {
+				tt.setup(r)
+			}
+			var before []byte
+			if tt.kept {
+				before = readFile(t, r.file())
+			}
+			requests := len(r.s.Requests())
+			args := []string{"remote", "auth", "yandex"}
+			if tt.lang != "" {
+				args = append(args, "--lang", tt.lang)
+			}
+			wait := time.Duration(0)
+			if tt.screen {
+				wait = 5 * time.Second
+			}
+			code, stdout, stderr := r.runAuth(!tt.noClient, wait, args...)
+			c := i18n.New(tt.lang)
+
+			want := errorBlock(t, c, tt.key, tt.kargs, tt.kargs)
+			if tt.screen {
+				want = authScreen(t, c, "1234567") + want
+			}
+			if tt.detail != nil {
+				want += details(t, c, tt.detail(r))
+			}
+			if code != 1 {
+				t.Errorf("exit code = %d, want 1", code)
+			}
+			if stdout != "" {
+				t.Errorf("stdout = %q, want empty", stdout)
+			}
+			assertClean(t, stderr)
+			if stderr != want {
+				t.Errorf("stderr = %q, want %q", stderr, want)
+			}
+			if got := len(r.s.Requests()); !tt.screen && got != requests {
+				t.Errorf("%d requests to the server, want none", got-requests)
+			}
+			if tt.noClient || tt.screen {
+				if entries, err := os.ReadDir(r.home); err != nil || len(entries) != 0 {
+					t.Errorf("the home folder holds %v (%v), want nothing", entries, err)
+				}
+			}
+			if _, err := os.Lstat(r.file()); tt.absent && !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("the token file: %v, want none", err)
+			}
+			if tt.kept && string(readFile(t, r.file())) != string(before) {
+				t.Error("the token file changed, want it kept as it was")
+			}
+			if r.target != "" && !strings.HasPrefix(string(readFile(t, r.target)), "canary ") {
+				t.Error("the file behind the link changed, want it kept")
+			}
+			r.assertNoSecrets(stdout, stderr)
+		})
 	}
 }

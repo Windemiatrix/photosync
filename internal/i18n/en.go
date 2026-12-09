@@ -226,7 +226,7 @@ var en = map[string]string{ //nolint:gosec // G101: texts of messages about toke
 	"err.cli.extra_args.fix": "remove it; see photosync help %[1]s",
 
 	"err.cli.remote_missing":     "the %[1]s command needs the name of a cloud",
-	"err.cli.remote_missing.fix": "write it after the command, such as photosync %[1]s yandex; the name must match the name of the cloud in the configuration file",
+	"err.cli.remote_missing.fix": "write it after the command, such as photosync %[1]s yandex; if you already have a configuration file, take the name from it",
 
 	"err.cli.remote_name_invalid":     "the cloud name does not fit: it is part of the token file name",
 	"err.cli.remote_name_invalid.fix": "write a name of lowercase Latin letters, digits, “-” and “_”, a letter or a digit first, up to 64 characters, such as yandex",

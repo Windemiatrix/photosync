@@ -23,6 +23,7 @@ Only a build with OAuth application credentials, the ID and secret of a Yandex a
 2. In the repository root run `cp .env.example .env`, then `chmod 600 .env`. The `.env` file is never committed; its other variables can stay empty for this build.
 3. Put the application credentials into `YANDEX_CLIENT_ID` and `YANDEX_CLIENT_SECRET` in `.env`, without quotes.
 4. Run `make release-snapshot`: the credentials are embedded by this target and by `make test`, which calls it. The binary for Apple Silicon and Intel is `dist/photosync_darwin_all/photosync`.
+5. Check signing in: `dist/photosync_darwin_all/photosync remote auth <name>`, where `<name>` is a cloud name such as `yandex`. A build with credentials shows the sign-in screen, not the error “no credentials to sign in to Yandex”. Ctrl+C cancels; nothing is saved.
 
 The binaries and the archive in `dist/` contain your application secret: do not publish them or attach them to an issue.
 
