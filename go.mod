@@ -8,11 +8,11 @@ require (
 	github.com/Windemiatrix/go-libs/cliout v0.1.0
 	github.com/Windemiatrix/go-libs/osxphotos v0.91.2
 	github.com/spf13/cobra v1.10.2
-	github.com/spf13/pflag v1.0.9
+	github.com/spf13/pflag v1.1.0
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/term v0.48.0
 	golang.org/x/text v0.44.0
-	modernc.org/sqlite v1.63.0
+	modernc.org/sqlite v1.64.0
 	pgregory.net/rapid v1.3.0
 )
 
