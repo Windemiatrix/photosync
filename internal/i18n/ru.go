@@ -228,7 +228,7 @@ var ru = map[string]string{ //nolint:gosec // G101: texts of messages about toke
 	"err.cli.extra_args.fix": "уберите его; справка: photosync help %[1]s",
 
 	"err.cli.remote_missing":     "команде %[1]s нужно имя облака",
-	"err.cli.remote_missing.fix": "напишите его после команды, например photosync %[1]s yandex; имя должно совпадать с name облака в файле конфигурации",
+	"err.cli.remote_missing.fix": "напишите его после команды, например photosync %[1]s yandex; если файл конфигурации уже есть, возьмите имя из него",
 
 	"err.cli.remote_name_invalid":     "имя облака не подходит: оно входит в имя файла токенов",
 	"err.cli.remote_name_invalid.fix": "напишите имя из строчных латинских букв, цифр, «-» и «_», первой — буква или цифра, не длиннее 64 символов, например yandex",

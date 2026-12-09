@@ -12,7 +12,7 @@ For people who keep their photos in Photos on a Mac (iCloud Photos included) and
 
 ## Status
 
-**Work in progress, not usable yet.** There is no sync, and the tool does not touch your photos. `v0.x` releases come out automatically after every merge. For now they hold only a skeleton: help (`photosync --help`), the `photosync version` command and the configuration file check `photosync config validate`. Attach the line `photosync version` prints to any error report. [docs/config.en.md](docs/config.en.md) describes the keys of the configuration file and how to check it. Everything below describes the intended behavior.
+**Work in progress, not usable yet.** There is no sync, and the tool does not touch your photos. `v0.x` releases come out automatically after every merge. For now they hold a skeleton: help (`photosync --help`), the `photosync version` command and the configuration file check `photosync config validate`. They can also sign in to Yandex Disk (`photosync remote auth <name>`) and sign out (`photosync remote logout <name>`). How to sign in: [Signing in to Yandex Disk](#signing-in-to-yandex-disk). Attach the line `photosync version` prints to any error report. [docs/config.en.md](docs/config.en.md) describes the keys of the configuration file and how to check it. Everything below describes the intended behavior.
 
 Already in place:
 - research into the behavior of macOS, Photos and Yandex Disk, on which the design is built;
@@ -96,11 +96,37 @@ New macOS versions are supported once verified on them.
 
 ## Installation
 
-There is no sync yet, but the `v0.x` releases already run the configuration file check `photosync config validate` ([docs/config.en.md](docs/config.en.md)). Every release is one archive for Macs (Apple Silicon and Intel) on the [releases page](https://github.com/Windemiatrix/photosync/releases). The release notes describe how to install the archive: see “How to verify and run” at the top of the [latest release](https://github.com/Windemiatrix/photosync/releases/latest). The steps there: download the archive, verify the checksum and the attestation, put the binary in `~/bin`, lift a macOS block if there is one (`xattr`) and check `photosync version`. The attestation (`gh attestation verify`) proves that the archive was built from this repository.
+There is no sync yet, but the `v0.x` releases can already check the configuration file with `photosync config validate` ([docs/config.en.md](docs/config.en.md)) and sign in to Yandex Disk. Every release is one archive for Macs (Apple Silicon and Intel) on the [releases page](https://github.com/Windemiatrix/photosync/releases). The release notes describe how to install the archive: see “How to verify and run” at the top of the [latest release](https://github.com/Windemiatrix/photosync/releases/latest). The steps there: download the archive, verify the checksum and the attestation, put the binary in `~/bin`, lift a macOS block if there is one (`xattr`) and check `photosync version`. The attestation (`gh attestation verify`) proves that the archive was built from this repository.
 
 Updates are manual too: the tool does not go online for updates by itself. How to remove the tool and its data: [docs/architecture.en.md](docs/architecture.en.md#9-installation-and-updates).
 
-From source (macOS and Go 1.27 are required): `go build ./cmd/photosync`. A build of your own cannot sign in to Yandex: the application credentials are embedded only in release builds.
+From source (macOS and Go 1.27 are required): `go build ./cmd/photosync`. A copy built with `go build` or `go install` cannot sign in to Yandex: it has no app key for Yandex. How to build a copy with your own key: [CONTRIBUTING.en.md](CONTRIBUTING.en.md#a-build-that-can-sign-in-to-yandex).
+
+## Signing in to Yandex Disk
+
+For now, signing in only saves access to the Disk: there is no sync yet (see Status). You need a browser, the Yandex account whose Disk will keep the photos, and photosync installed from the releases page (see Installation). Run `photosync remote auth <name>` in Terminal. `<name>` is any short name photosync will remember this Disk by, for example `yandex`; lowercase Latin letters, digits, `-` and `_`. If you are not sure which to pick, use `yandex`. If you already have a configuration file, take the name from it: the `name` key in `remotes` ([docs/config.en.md](docs/config.en.md)). The tool shows:
+
+```text
+Sign in to Yandex Disk (“yandex”)
+  1. Open in a browser: https://ya.ru/device
+  2. Enter the code: <code>
+  3. Sign in to the Yandex account whose Disk will keep the photos, and allow access.
+  Waiting for confirmation until <time> (<time left>). Ctrl+C cancels; nothing is saved.
+```
+
+Yandex issues the `<code>`; `<time>` is when the code expires, and the brackets show the time left. Do the three steps before that time. Do not close the Terminal window while the tool is waiting.
+
+After you sign in, the tool prints `Signed in to “yandex”; the token is good until <date>. Nothing in Photos or in the cloud has changed`. A token is the pass photosync uses to reach the Disk; `<date>` is the last day it is good, and Yandex sets the term. The token is kept in the token file `~/.config/photosync/tokens/<name>.json`. Only your macOS user account can read and change this file: its permissions are `0600`, the token folder's are `0700`.
+
+If signing in fails, the tool prints an error and a “What to do” tip:
+- “already signed in” means the token is still good. To sign in again, run `photosync remote logout <name>`, then `photosync remote auth <name>`.
+- “the sign-in code … expired” means the sign-in was not confirmed in time. Run the command again and enter the new code.
+- “the sign-in … was denied” means access was not allowed on the Yandex site. Run the command again, check that the browser is signed in to the right account, and allow access.
+- “no credentials to sign in to Yandex” means this copy of photosync was built from source (`go build`, `go install`) and has no app key for Yandex. Install the tool from the releases page.
+- “the home folder is unknown” means the command was not run from a normal Terminal window, but, for example, from a script or a schedule. Run it in Terminal.
+- “the token file … or its folder is not protected” means other users of this Mac could read or replace them. Run `photosync remote logout <name>`, then `photosync remote auth <name>`. If the error comes back, move the token folder aside: `mv ~/.config/photosync/tokens ~/.config/photosync/tokens.old`. Then revoke access by hand: Yandex ID (id.yandex.ru) → Security → Apps and sites, the photosync app. After that, sign in again.
+
+To sign out, run `photosync remote logout <name>`: it deletes the token file and revokes the access at Yandex. The tool prints `Signed out of “yandex”: the access at Yandex is revoked, the token file is deleted. Nothing in Photos or in the cloud has changed`. If revoking fails, the tool warns you and tells you to revoke access by hand. Do it in the Yandex account you signed in to: Yandex ID (id.yandex.ru) → Security → Apps and sites, the photosync app.
 
 ## How to help
 

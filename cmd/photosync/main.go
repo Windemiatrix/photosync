@@ -1,9 +1,9 @@
 // Command photosync keeps a macOS Photos library and Yandex Disk in sync as
 // plain year/date folders.
 //
-// Work in progress: only "photosync version", "photosync config validate" and
-// "photosync remote logout" exist so far. The planned commands and their
-// safety rules are described in README.md.
+// Work in progress: only "photosync version", "photosync config validate",
+// "photosync remote auth" and "photosync remote logout" exist so far. The
+// planned commands and their safety rules are described in README.md.
 package main
 
 import (
