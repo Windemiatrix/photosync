@@ -2,7 +2,7 @@ module github.com/Windemiatrix/photosync
 
 go 1.27.0
 
-toolchain go1.27.2
+toolchain go1.27.4
 
 require (
 	github.com/Windemiatrix/go-libs/cliout v0.1.0
