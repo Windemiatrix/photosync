@@ -141,6 +141,22 @@ func TestValidateRemotes(t *testing.T) {
 	}
 }
 
+func TestIsRemoteName(t *testing.T) {
+	t.Parallel()
+	valid := []string{"a", "yandex", "0-a_b", "a" + strings.Repeat("b", 63)}
+	invalid := []string{"", "Disk", "-disk", "_disk", "disk.x", "../x", "a/b", "диск", "disk\n", "a" + strings.Repeat("b", 64)}
+	for _, n := range valid {
+		if !config.IsRemoteName(n) {
+			t.Errorf("IsRemoteName(%q) = false, want true", n)
+		}
+	}
+	for _, n := range invalid {
+		if config.IsRemoteName(n) {
+			t.Errorf("IsRemoteName(%q) = true, want false", n)
+		}
+	}
+}
+
 func TestRemoteSpecs(t *testing.T) {
 	t.Parallel()
 	t.Run("full file", func(t *testing.T) {

@@ -17,6 +17,10 @@ import (
 // lowercase keeps two names off one file on a disk that ignores case.
 var remoteName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
+// IsRemoteName reports whether name fits remotes[].name. The commands that take
+// a remote name check it with this same expression.
+func IsRemoteName(name string) bool { return remoteName.MatchString(name) }
+
 // A type with keys of its own adds them to Remote and checks them here.
 var remoteTypes = []string{"yandex"}
 
@@ -68,7 +72,7 @@ func (c Config) validateRemotes() []error {
 			}
 		}
 		switch {
-		case !remoteName.MatchString(r.Name):
+		case !IsRemoteName(r.Name):
 			fail("name", "remote_name_invalid", r.Name)
 		case seen[r.Name]:
 			fail("name", "remote_name_duplicate", r.Name)

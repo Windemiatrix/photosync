@@ -241,13 +241,25 @@ func TestVersionDirtyCommit(t *testing.T) {
 func TestVersionTags(t *testing.T) {
 	t.Parallel()
 
-	typ := reflect.TypeFor[versionInfo]()
+	exportedFields(t, reflect.TypeFor[versionInfo]())
+}
+
+// exportedFields fails on an exported field of a result whose json and yaml
+// keys differ: json and yaml print the same keys.
+func exportedFields(t *testing.T, typ reflect.Type) []string {
+	t.Helper()
+	var names []string
 	for i := range typ.NumField() {
 		f := typ.Field(i)
+		if !f.IsExported() {
+			continue
+		}
+		names = append(names, f.Name)
 		if json := f.Tag.Get("json"); json == "" || json != f.Tag.Get("yaml") {
 			t.Errorf("field %s: json tag %q, yaml tag %q; want equal and not empty", f.Name, json, f.Tag.Get("yaml"))
 		}
 	}
+	return names
 }
 
 const (

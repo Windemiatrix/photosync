@@ -15,6 +15,17 @@ make help   # all targets
 make test   # every check before a PR
 ```
 
+## A build that can sign in to Yandex
+
+Only a build with OAuth application credentials, the ID and secret of a Yandex application, can sign in to Yandex. `go build` and `go install` do not embed them. To build with your own credentials:
+
+1. Create an application at https://oauth.yandex.ru/client/new with the `cloud_api:disk.read` and `cloud_api:disk.write` permissions.
+2. In the repository root run `cp .env.example .env`, then `chmod 600 .env`. The `.env` file is never committed; its other variables can stay empty for this build.
+3. Put the application credentials into `YANDEX_CLIENT_ID` and `YANDEX_CLIENT_SECRET` in `.env`, without quotes.
+4. Run `make release-snapshot`: the credentials are embedded by this target and by `make test`, which calls it. The binary for Apple Silicon and Intel is `dist/photosync_darwin_all/photosync`.
+
+The binaries and the archive in `dist/` contain your application secret: do not publish them or attach them to an issue.
+
 ## How a change gets in
 
 The path is the same for everyone: the maintainer, external contributors (from a fork branch) and Dependabot. AI agents acting on the maintainer's behalf take the same path and additionally follow [AGENTS.en.md](AGENTS.en.md).

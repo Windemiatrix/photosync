@@ -289,7 +289,7 @@ var ru = map[string]string{ //nolint:gosec // G101: texts of messages about toke
 	"err.auth.token_file_permissions.fix": "выполните photosync remote logout %[1]s, затем photosync remote auth %[1]s; если на любом из этих шагов ошибка повторится, отложите папку токенов командой mv ~/.config/photosync/tokens ~/.config/photosync/tokens.old, отзовите старый доступ вручную (id.yandex.ru → Безопасность → Приложения и сайты, приложение photosync) и только затем снова выполните photosync remote auth %[1]s",
 
 	"err.auth.not_revoked":     "файл токенов «%[1]s» удалён, но отозвать доступ у Яндекса не удалось",
-	"err.auth.not_revoked.fix": "отзовите доступ вручную в аккаунте Яндекса облака «%[1]s»: id.yandex.ru → Безопасность → Приложения и сайты, приложение photosync",
+	"err.auth.not_revoked.fix": "отзовите доступ вручную в том аккаунте Яндекса, куда входили для «%[1]s»: id.yandex.ru → Безопасность → Приложения и сайты, приложение photosync",
 
 	"err.config_file.home_unknown":     "не удалось узнать домашнюю папку, а файл конфигурации по умолчанию лежит в ней",
 	"err.config_file.home_unknown.fix": "укажите полный путь к файлу флагом --config или в PHOTOSYNC_CONFIG",

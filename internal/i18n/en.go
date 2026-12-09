@@ -287,7 +287,7 @@ var en = map[string]string{ //nolint:gosec // G101: texts of messages about toke
 	"err.auth.token_file_permissions.fix": "run photosync remote logout %[1]s, then photosync remote auth %[1]s; if the error comes back at either step, move the token folder aside with mv ~/.config/photosync/tokens ~/.config/photosync/tokens.old, revoke the old access by hand (id.yandex.ru → Security → Apps and sites, the photosync app), and only then run photosync remote auth %[1]s again",
 
 	"err.auth.not_revoked":     "the token file of “%[1]s” is deleted, but the access at Yandex could not be revoked",
-	"err.auth.not_revoked.fix": "revoke the access by hand in the Yandex account of “%[1]s”: id.yandex.ru → Security → Apps and sites, the photosync app",
+	"err.auth.not_revoked.fix": "revoke the access by hand in the Yandex account you signed in to for “%[1]s”: id.yandex.ru → Security → Apps and sites, the photosync app",
 
 	"err.config_file.home_unknown":     "the home folder is unknown, and the default configuration file is in it",
 	"err.config_file.home_unknown.fix": "give the full path of the file with --config or in PHOTOSYNC_CONFIG",

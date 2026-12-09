@@ -1,9 +1,9 @@
 // Command photosync keeps a macOS Photos library and Yandex Disk in sync as
 // plain year/date folders.
 //
-// Work in progress: only "photosync version" and "photosync config validate"
-// exist so far. The planned commands and their safety rules are described in
-// README.md.
+// Work in progress: only "photosync version", "photosync config validate" and
+// "photosync remote logout" exist so far. The planned commands and their
+// safety rules are described in README.md.
 package main
 
 import (
@@ -21,6 +21,8 @@ import (
 	"golang.org/x/term"
 
 	"github.com/Windemiatrix/go-libs/cliout"
+	"github.com/Windemiatrix/photosync/internal/adapters/yandexrest"
+	"github.com/Windemiatrix/photosync/internal/clock"
 	"github.com/Windemiatrix/photosync/internal/config"
 	"github.com/Windemiatrix/photosync/internal/i18n"
 )
@@ -33,6 +35,10 @@ var (
 	commit  string
 )
 
+// yandexClientID and yandexClientSecret are the OAuth app, set at link time by
+// GoReleaser from its environment; empty in a go build or go install.
+var yandexClientID, yandexClientSecret string
+
 type env struct {
 	args            []string
 	getenv          func(string) string
@@ -41,21 +47,30 @@ type env struct {
 	version, commit string
 	info            *debug.BuildInfo
 	home            string // os.UserHomeDir; "" when it fails
+	clock           clock.Clock
+	yandex          yandexrest.Endpoints
+	// The secret is a string: it is only passed on to newAuth, and nothing
+	// prints env.
+	clientID, clientSecret string
 }
 
 func main() {
 	info, _ := debug.ReadBuildInfo()
 	home, _ := os.UserHomeDir()
 	os.Exit(run(env{
-		home:      home,
-		args:      os.Args[1:],
-		getenv:    os.Getenv,
-		stdout:    os.Stdout,
-		stderr:    os.Stderr,
-		stderrTTY: term.IsTerminal(int(os.Stderr.Fd())),
-		version:   version,
-		commit:    commit,
-		info:      info,
+		home:         home,
+		args:         os.Args[1:],
+		getenv:       os.Getenv,
+		stdout:       os.Stdout,
+		stderr:       os.Stderr,
+		stderrTTY:    term.IsTerminal(int(os.Stderr.Fd())),
+		version:      version,
+		commit:       commit,
+		info:         info,
+		clock:        clock.Real(),
+		yandex:       yandexrest.Yandex(),
+		clientID:     yandexClientID,
+		clientSecret: yandexClientSecret,
 	}))
 }
 
@@ -87,9 +102,9 @@ func run(e env) int {
 var errShown = errors.New("shown")
 
 // usageError is an error with a key of the catalog: a usage error, err.cli.*,
-// or a fault of the configuration file as a whole, err.config_file.*. It holds
-// values from argv and the environment, escaped by the code that makes it; the
-// fix shows fixArgs after args.
+// a fault of the configuration file as a whole, err.config_file.*, or a fault
+// of the sign-in, err.auth.*. It holds values from argv and the environment,
+// escaped by the code that makes it; the fix shows fixArgs after args.
 type usageError struct {
 	key           string
 	args, fixArgs []any

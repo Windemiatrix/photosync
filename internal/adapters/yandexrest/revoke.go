@@ -3,6 +3,7 @@ package yandexrest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/url"
 	"path/filepath"
@@ -10,8 +11,8 @@ import (
 	"github.com/Windemiatrix/photosync/internal/domain"
 )
 
-// ErrNotRevoked is joined with the cause only when Revoke has removed the token
-// file but could not revoke the access at Yandex.
+// ErrNotRevoked wraps the cause only when Revoke has removed the token file but
+// could not revoke the access at Yandex.
 var ErrNotRevoked = errors.New("yandexrest: the access at Yandex is not revoked")
 
 // A token must never reach an API that did not issue it.
@@ -19,13 +20,13 @@ var errOtherAPI = errors.New("yandexrest: the token file is for another API")
 
 // Revoke removes the token file of remote and revokes its access at Yandex.
 // domain.ErrNotFound when there is no file. When the directory is open to
-// others, Revoke removes and sends nothing and returns
-// domain.ErrUnsafePermissions, wrapped with the path. An unsafe file is removed
-// without being read, as a link is: its target stays. When the access is not
-// revoked (no client, a file of another API, a damaged or unsafe file, a failed
-// request) the file is removed all the same and the error joins ErrNotRevoked
-// with the cause. When the file cannot be removed, the error has no
-// ErrNotRevoked.
+// others, a link or not the user's own, Revoke removes and sends nothing and
+// returns domain.ErrUnsafePermissions in an *fs.PathError with the directory.
+// An unsafe file is removed without being read, as a link is: its target
+// stays. When the access is not revoked (no client, a file of another API, a
+// damaged or unsafe file, a failed request) the file is removed all the same
+// and the error wraps ErrNotRevoked and then the cause, in this order. When
+// the file cannot be removed, the error has no ErrNotRevoked.
 func (a *Auth) Revoke(ctx context.Context, remote string) error {
 	path, err := tokenPath(a.dir, remote)
 	if err != nil {
@@ -51,7 +52,7 @@ func (a *Auth) Revoke(ctx context.Context, remote string) error {
 		return errors.Join(err, removeErr)
 	}
 	if err != nil {
-		return errors.Join(ErrNotRevoked, err)
+		return fmt.Errorf("%w: %w", ErrNotRevoked, err)
 	}
 	return nil
 }

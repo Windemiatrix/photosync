@@ -49,7 +49,7 @@ func newRoot(c i18n.Catalog, e env, format cliout.Format, color bool, path, sour
 		return target.Help()
 	}
 	root.SetHelpCommand(helpCmd)
-	root.AddCommand(versionCmd, newConfig(c, format, color, path, source))
+	root.AddCommand(versionCmd, newConfig(c, format, color, path, source), newRemote(c, e, format, color))
 
 	// With nil args cobra reads os.Args.
 	root.SetArgs(append([]string{}, e.args...))
