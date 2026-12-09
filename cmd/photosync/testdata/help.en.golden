@@ -7,6 +7,7 @@ Usage:
 Commands:
   config      work with the configuration file
   help        show help for a command
+  remote      sign in to a cloud or sign out
   version     show the version and build settings
 
 Flags:

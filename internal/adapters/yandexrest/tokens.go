@@ -169,5 +169,5 @@ func private(fi fs.FileInfo, uid int, dir bool) bool {
 
 // The user fixes what the error names: the directory or the file.
 func unsafePath(path string) error {
-	return fmt.Errorf("yandexrest: %s: %w", path, domain.ErrUnsafePermissions)
+	return &fs.PathError{Op: "yandexrest", Path: path, Err: domain.ErrUnsafePermissions}
 }
