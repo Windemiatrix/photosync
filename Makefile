@@ -122,7 +122,12 @@ help-output: ## Print what a user sees from each command, exit codes included
 		"--config cmd/photosync/testdata/config/bad-value.yaml config validate" \
 		"--config cmd/photosync/testdata/config/syntax.yaml config validate" \
 		"--config cmd/photosync/testdata/config/bad-value.yaml config validate --output json" \
-		"--config cmd/photosync/testdata/config/lang-en.yaml version extra"; do \
+		"--config cmd/photosync/testdata/config/lang-en.yaml version extra" \
+		"remote" "remote bogus" "help remote auth" "remote auth" \
+		"remote auth Bad/Name" "remote auth yandex extra" "remote auth yandex" \
+		"remote auth yandex --output json" "remote logout yandex" \
+		"remote logout yandex --output json" "--lang en remote auth yandex" \
+		"--lang en remote logout yandex"; do \
 		echo "\$$ photosync $$args"; \
 		env -i HOME=/Users/example "$$tmp/photosync" $$args 2>&1; \
 		echo "[exit $$?]"; \
